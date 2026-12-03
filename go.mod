@@ -1,4 +1,4 @@
-module github.com/ldr8/connect-firmware-updates
+module github.com/buddhra/connect-firmware-updates
 
 go 1.26.11
 

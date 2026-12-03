@@ -3,6 +3,26 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.1.2 - 2026-12-02
+
+The first release of the fork at `github.com/buddhra/connect-firmware-updates`. It installs
+under its own namespace, `com.github.aux.buddhra.connect-firmware-updates`, so it is a different
+module from the original. Uninstall the original first (see the README), or two Firmware Updates
+pages show side by side. The channel chosen for each printer is not carried over.
+
+### Fixed
+
+- *Install now* starts the flash. Before, it sent a command name Prusa Connect does not know
+  (`FLASH`), and every attempt was refused with "this build has no such capability verb". It now
+  sends `core.command.flash`.
+
+### Changed
+
+- The README says what a person needs for each step: operate to copy, and for the flash either
+  ownership of the printer or a grant for the flash on that printer.
+- A GitHub release now carries the module as one `.tar.gz` with its SHA-256, to install through
+  Prusa Connect's API.
+
 ## 0.1.1 - 2026-11-26
 
 ### Fixed

@@ -14,7 +14,7 @@
 //	POST /refresh                 read GitHub now
 //	POST /stage                   {"model", "tag"}: download the image into a storage of this server
 //
-// Paths are relative to /api/v1/modules/com.github.aux.ldr8.connect-firmware-updates.
+// Paths are relative to /api/v1/modules/com.github.aux.buddhra.connect-firmware-updates.
 package main
 
 import (
@@ -41,7 +41,7 @@ import (
 
 const (
 	name    = "firmware-updates"
-	release = extension.Version("0.1.1")
+	release = extension.Version("0.1.2")
 )
 
 // Settings is the module's configuration. Every key and its default is in
