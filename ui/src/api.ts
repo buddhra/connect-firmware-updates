@@ -1,8 +1,9 @@
 // The service layer. This module's own routes are reached through the typed
 // client `make client` generates from openapi.json, bound onto the client the
 // host handed over, so every call carries the person's session. Sending the
-// file to the printer and the FLASH verb are the core's own operations on the
-// same client: the core checks the person's permissions for both.
+// file to the printer and the flash verb (`core.command.flash`) are the
+// core's own operations on the same client: the core checks the person's
+// permissions for both.
 import type { ModuleHost } from '@prusa/connect-ui/slots';
 import { bind, type components } from 'firmware-updates-client';
 
@@ -21,7 +22,7 @@ export interface Api {
     model: string,
     offer: NonNullable<Offer>,
   ): Promise<string>;
-  /** Sends FLASH for a file on the printer's USB drive. The printer restarts. */
+  /** Sends `core.command.flash` for a file on the printer's USB drive. The printer restarts. */
   flash(deviceId: string, path: string): Promise<void>;
 }
 
@@ -73,7 +74,7 @@ export const apiOn = (host: ModuleHost): Api => {
         {
           path: { device_id: deviceId },
           body: {
-            verb: 'FLASH',
+            verb: 'core.command.flash',
             args: { path: path.startsWith('/') ? path : `/${path}` },
           },
         },
