@@ -72,11 +72,20 @@
   const when = (iso: string | undefined) =>
     iso ? new Date(iso).toLocaleString() : t('firmware-updates.page.never');
 
+  // The firmware a printer reported when this page last read it itself while
+  // following a run. The fleet's record is not read again after a restart, so
+  // a printer that was just flashed shows its version from here.
+  let fresh = $state<Record<string, string>>({});
   const rows = $derived(
-    devices.map((device) => ({
-      device,
-      v: verdictFor(status, device.id, device.model, device.firmware),
-    })),
+    devices.map((device) => {
+      const firmware = fresh[device.id] ?? device.firmware;
+
+      return {
+        device,
+        firmware,
+        v: verdictFor(status, device.id, device.model, firmware),
+      };
+    }),
   );
 
   // ─── Choosing printers ────────────────────────────────────────────────────
@@ -168,7 +177,7 @@
       device: row.device.id,
       name: row.device.name !== '' ? row.device.name : row.device.id,
       model: row.device.model,
-      from: row.device.firmware,
+      from: row.firmware,
       version: row.v.offer?.version ?? '',
       tag: row.v.offer?.tag ?? '',
       phase: 'waiting',
@@ -301,6 +310,8 @@
             now,
           );
           tracks.set(item.device, step.track);
+          const after = seen.get(item.device);
+          if (after?.connected === true) fresh[item.device] = after.firmware;
           if (step.phase !== item.phase) item.phase = step.phase;
         }
       } catch {
@@ -567,7 +578,7 @@
             </TableRow>
           </TableHeader>
           <TableBody>
-            {#each rows as { device, v } (device.id)}
+            {#each rows as { device, firmware, v } (device.id)}
               {@const item = byDevice.get(device.id)}
               {@const name = device.name !== '' ? device.name : device.id}
               <TableRow>
@@ -596,9 +607,7 @@
                   >
                 </TableCell>
                 <TableCell>{device.model}</TableCell>
-                <TableCell
-                  >{device.firmware !== '' ? device.firmware : '–'}</TableCell
-                >
+                <TableCell>{firmware !== '' ? firmware : '–'}</TableCell>
                 <TableCell>
                   {t(`firmware-updates.channel.${v.channel}`)}{v.chosen
                     ? ''

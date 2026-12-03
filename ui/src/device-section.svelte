@@ -8,6 +8,7 @@
   } from '@prusa/connect-ui/primitives';
 
   import type { Channel } from './api';
+  import { follow, FOLLOW_MINUTES, type Track } from './bulk.ts';
   import { heldApi, heldHost, heldStatus } from './host';
   import { verdictFor } from './state.svelte';
 
@@ -27,9 +28,15 @@
     if (device?.model) void statusStore.ensure([device.model]);
   });
 
+  // What the printer reported when this section last read it itself. The
+  // fleet's record is not read again after a restart, so once a flash was sent
+  // the version shown comes from here.
+  let live = $state<string | undefined>(undefined);
+  const installed = $derived(live ?? device?.firmware ?? '');
+
   const status = $derived(statusStore.status);
   const verdict = $derived(
-    verdictFor(status, deviceId, device?.model, device?.firmware),
+    verdictFor(status, deviceId, device?.model, installed),
   );
   const channelChoice = $derived(status?.channels[deviceId] ?? 'default');
 
@@ -39,6 +46,12 @@
   let onPrinter = $state<{ path: string; version: string } | undefined>(
     undefined,
   );
+  /** A flash this section sent and is still following. */
+  let flashed = $state<{ version: string; at: string } | undefined>(undefined);
+  let alive = true;
+  $effect(() => () => {
+    alive = false;
+  });
   let confirmTransfer = $state(false);
   let confirmFlash = $state(false);
   let showNotes = $state(false);
@@ -83,13 +96,50 @@
     busy = 'flash';
     failure = undefined;
     try {
+      const version = onPrinter.version;
       await api.flash(deviceId, onPrinter.path);
       message = t('firmware-updates.section.flashing');
       onPrinter = undefined;
+      flashed = { version, at: new Date().toISOString() };
+      void followFlash();
     } catch (err) {
       failure = err instanceof Error ? err.message : String(err);
     } finally {
       busy = undefined;
+    }
+  };
+
+  // Looks at the printer every ten seconds until it is back on the new
+  // version, back on the old one, or out of time, and says which.
+  const followFlash = async () => {
+    const sent = flashed;
+    if (sent === undefined) return;
+    // Read through a function: both change while this waits.
+    const over = (): boolean => !alive || flashed !== sent;
+    let track: Track = { wentAway: false };
+    while (!over()) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 10_000));
+      if (over()) return;
+      try {
+        const seen = (await api.seen()).get(deviceId);
+        if (seen?.connected === true) live = seen.firmware;
+        const step = follow(
+          { version: sent.version, flashed_at: sent.at },
+          seen,
+          track,
+          Date.now(),
+        );
+        track = step.track;
+        if (step.phase !== 'flash_sent') {
+          message = t(`firmware-updates.run.phase.${step.phase}`, {
+            version: sent.version,
+            minutes: String(FOLLOW_MINUTES),
+          });
+          flashed = undefined;
+        }
+      } catch {
+        // The server did not answer this once. The next look is in ten seconds.
+      }
     }
   };
 
@@ -103,7 +153,7 @@
       <span class="text-muted-foreground"
         >{t('firmware-updates.section.installed')}</span
       >
-      <span class="font-medium">{device.firmware || '–'}</span>
+      <span class="font-medium">{installed || '–'}</span>
       {#if verdict.kind === 'update'}
         <Badge variant="warning">{t('firmware-updates.badge.update')}</Badge>
       {:else if verdict.kind === 'current'}
@@ -183,7 +233,7 @@
       </p>
     {/if}
 
-    {#if verdict.offer && (verdict.kind === 'update' || verdict.kind === 'current' || verdict.kind === 'unknown')}
+    {#if flashed === undefined && verdict.offer && (verdict.kind === 'update' || verdict.kind === 'current' || verdict.kind === 'unknown')}
       <div class="flex flex-wrap items-center gap-2">
         <Button
           size="sm"

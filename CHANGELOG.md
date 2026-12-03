@@ -22,8 +22,16 @@ first. `version:` in `module.yaml` is the newest heading below.
   and the page says so when it is reopened; an installation a printer had already started goes on
   by itself.
 
+### Fixed
+
+- After *Install now* on a printer's Status tab, the section follows the printer and says whether
+  it came back on the new version. Before, it went on showing the old version and *Update
+  available* until the page was reloaded, and offered *Copy to the printer* again at once.
+
 ### Changed
 
+- The README says that a server switching from the original module has to delete the original's
+  data folder before this one starts.
 - Only a printer whose firmware is older than the newest of its channel can be ticked, so a run
   never installs an older or an equal version.
 

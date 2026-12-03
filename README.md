@@ -110,6 +110,13 @@ as the Home Assistant add-on.
      https://connect.example.com/api/v1/modules/com.github.aux.ldr8.connect-firmware-updates
    ```
 
+   Removing a module keeps its data folder, and both modules are named `firmware-updates`, so
+   they share one. Prusa Connect will not start this module on a folder made for the original
+   (`RESOURCE_MODULE_DATA_OWNED`). After removing the original, delete
+   `config.d/module-data/firmware-updates` beside the server's modules directory. It holds the
+   original's cached release list and the channel chosen for each printer. A server that never
+   had the original needs neither step.
+
 2. Take the `.tar.gz` address and the SHA-256 from the
    [release](https://github.com/buddhra/connect-firmware-updates/releases) (the digest is in the
    `.sha256` file beside the archive). Ask first without `approve`, to read what the module
