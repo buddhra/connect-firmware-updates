@@ -22,7 +22,7 @@ original before you install this one (see [Install](#install)).
 | --- | --- |
 | printer listing | one line on each printer's card when an update is available |
 | printer → Status tab | installed and newest version, channel (Default / Stable / Beta), release notes, *Copy to the printer* and *Install now* |
-| sidebar → Firmware Updates | every printer with its channel and newest version, and *Check now* |
+| sidebar → Firmware Updates | every printer with its channel and newest version, *Check now*, and updating many printers at once |
 | Settings → Extensions → Firmware Updates | the settings below |
 
 ## Settings
@@ -48,12 +48,38 @@ drive under an 8.3 name such as `FW802.BBF`, and the flash is the printer's own 
 when you press *Install now* and confirm. Install only while the printer is not printing, and do
 not switch it off while it flashes.
 
+## Updating many printers at once
+
+On the Firmware Updates page:
+
+1. Tick the printers, or press *Select all out of date*. With more than one model out of date
+   you can narrow that to one model. Only a printer whose firmware is older than the newest of
+   its channel can be ticked. One run may mix models: each printer gets the image for its own.
+2. *Copy to selected* downloads each image once, checks it as described above, and copies it to
+   up to 8 printers at a time. Each row shows waiting, copying, copied, or why the copy failed.
+3. *Install on copied* asks once, with a list of every printer and the version going to it. It
+   then starts the installation on every printer whose copy landed.
+4. Each printer is followed until it reconnects, and ends as *Updated*, *Same version (flash
+   failed?)* or *Didn't come back in 15 minutes*.
+
+A printer is skipped, and says why, when it is printing, paused, busy, in an error or in any
+state other than idle, ready, finished or stopped; when it is not connected; or when you may
+not flash it. Prusa Connect refuses a flash in a state it does not allow as well. A skipped
+printer is not retried: start another run once it is free.
+
+Keep the page open during a run. The page sends every copy and every flash as you, so when it
+is closed nothing more is installed. An installation a printer had already started goes on by
+itself. One run happens at a time, and the server keeps the result for each printer, so the
+page shows the last run, and says if it was cut short, when you open it again.
+
+Nothing here installs firmware unattended, installs an older version, or changes a channel.
+
 ## What it asks for
 
 | request | why |
 | --- | --- |
 | `write_storage` | the image is written into a storage of your server, so it can be sent to the printer from there |
-| a data directory | the release list and the channel chosen for each printer |
+| a data directory | the release list, the channel chosen for each printer and the record of the newest bulk run |
 | `api.github.com`, `github.com`, `*.githubusercontent.com` | the release list and the images; nothing else is sent |
 
 Copying to the printer and starting the flash run in the browser, as the person who pressed the
@@ -61,8 +87,8 @@ button. The module itself can do neither. What that person needs:
 
 | step | needs |
 | --- | --- |
-| *Copy to the printer* | *operate* on the printer |
-| *Install now* | to own the printer, or to hold *configure* on it together with a grant for `core.command.flash` on that printer |
+| *Copy to the printer*, *Copy to selected* | *operate* on the printer |
+| *Install now*, *Install on copied* | to own the printer, or to hold *configure* on it together with a grant for `core.command.flash` on that printer |
 
 Flashing is a dangerous verb in Prusa Connect (it is marked `irreversible`), and no role gives a
 dangerous verb. The owner of a printer has it without a grant. Anyone else needs a grant that
@@ -93,8 +119,8 @@ as the Home Assistant add-on.
    curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
      https://connect.example.com/api/v1/modules -d '{
        "module": "github.com/buddhra/connect-firmware-updates",
-       "version": "0.1.2",
-       "from": "https://github.com/buddhra/connect-firmware-updates/releases/download/v0.1.2/firmware-updates_0.1.2.tar.gz",
+       "version": "0.2.0",
+       "from": "https://github.com/buddhra/connect-firmware-updates/releases/download/v0.2.0/firmware-updates_0.2.0.tar.gz",
        "sha256": "<the 64 hex digits>"
      }'
    ```

@@ -73,6 +73,14 @@ var (
 		fault.ShowDetail,
 	))
 
+	// RunActive is a bulk run started while another page is driving one.
+	RunActive = fault.Register(faultDomain, "RUN_ACTIVE", http.StatusConflict, fault.Document(
+		"Another bulk run is in progress",
+		"Wait until the run in the other window ends. A run whose page was closed frees itself within a minute.",
+		fault.RetryAllowed,
+		fault.ShowDetail,
+	))
+
 	// StorageFailed is a storage of this server refusing the image.
 	StorageFailed = fault.Register(faultDomain, "STORAGE_FAILED", http.StatusBadGateway, fault.Document(
 		"The firmware could not be written into the server's storage",

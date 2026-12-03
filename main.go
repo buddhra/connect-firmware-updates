@@ -22,6 +22,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -41,7 +42,7 @@ import (
 
 const (
 	name    = "firmware-updates"
-	release = extension.Version("0.1.2")
+	release = extension.Version("0.2.0")
 )
 
 // Settings is the module's configuration. Every key and its default is in
@@ -62,6 +63,7 @@ func defaults() Settings {
 var (
 	held    atomic.Pointer[Settings]
 	catalog atomic.Pointer[Catalog]
+	runs    atomic.Pointer[RunStore]
 	wake    = make(chan struct{}, 1)
 )
 
@@ -82,6 +84,16 @@ func cat() *Catalog {
 	catalog.CompareAndSwap(nil, c)
 
 	return catalog.Load()
+}
+
+func runStore() *RunStore {
+	if s := runs.Load(); s != nil {
+		return s
+	}
+
+	runs.CompareAndSwap(nil, NewRunStore(""))
+
+	return runs.Load()
 }
 
 //go:embed openapi.json
@@ -163,6 +175,10 @@ func methods(files *storageapi.Client) wirerpc.Methods {
 
 			if catalog.Load() == nil || grants.Data != "" {
 				catalog.Store(NewCatalog(grants.Data))
+			}
+
+			if runs.Load() == nil || grants.Data != "" {
+				runs.Store(NewRunStore(grants.Data))
 			}
 
 			select {
@@ -340,6 +356,34 @@ func routes(files *storageapi.Client) http.Handler {
 			"printer_file": printerFileName(rel.Version),
 			"built_for":    header.Code(),
 		})
+	})
+
+	// The record of the newest bulk run. The page that drives a run writes it
+	// as it goes; nothing here reaches a printer.
+	mux.HandleFunc("GET /run", func(w http.ResponseWriter, _ *http.Request) {
+		run, active := runStore().Get()
+		answer(w, http.StatusOK, map[string]any{"run": run, "active": active})
+	})
+
+	mux.HandleFunc("PUT /run", func(w http.ResponseWriter, r *http.Request) {
+		var sent Run
+
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&sent); err != nil {
+			refuse(w, r, BadRequest.New("the body is not JSON: "+err.Error()))
+
+			return
+		}
+
+		run, err := runStore().Put(sent, routesapi.PrincipalOf(r))
+
+		switch {
+		case errors.Is(err, errRunActive):
+			refuse(w, r, RunActive.New("another bulk run is in progress, wait for it to end"))
+		case err != nil:
+			refuse(w, r, BadRequest.New(err.Error()))
+		default:
+			answer(w, http.StatusOK, map[string]any{"run": run, "active": run.State != RunDone})
+		}
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

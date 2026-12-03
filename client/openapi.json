@@ -205,6 +205,157 @@
           "printer_file",
           "built_for"
         ]
+      },
+      "RunItem": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "copying",
+              "copied",
+              "copy_failed",
+              "skipped",
+              "flash_sent",
+              "flash_failed",
+              "updated",
+              "same_version",
+              "no_return"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "flashed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "model",
+          "from",
+          "version",
+          "tag",
+          "phase"
+        ]
+      },
+      "RunWrite": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "copying",
+              "copied",
+              "installing",
+              "following",
+              "done"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunItem"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "items"
+        ]
+      },
+      "Run": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "copying",
+              "copied",
+              "installing",
+              "following",
+              "done"
+            ]
+          },
+          "started": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunItem"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "started",
+          "updated",
+          "by",
+          "items"
+        ]
+      },
+      "RunAnswer": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Run"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run",
+          "active"
+        ]
       }
     }
   },
@@ -267,6 +418,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Refreshed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/run": {
+      "get": {
+        "operationId": "read-firmware-run",
+        "summary": "The newest bulk run",
+        "description": "The newest bulk run and what became of each printer in it, and whether a page is still driving it. The host takes view_resource on the module's instance before this is called.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAnswer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "write-firmware-run",
+        "summary": "Record a bulk run",
+        "description": "Records a bulk run as the page driving it reports it. This only keeps the record: copying and flashing are the page's own calls to the core, as the person. A run with another id is refused with RUN_ACTIVE while a page wrote the held one within 45 seconds. The host takes operate_resource.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAnswer"
                 }
               }
             }

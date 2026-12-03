@@ -7,10 +7,19 @@
 import type { ModuleHost } from '@prusa/connect-ui/slots';
 import { bind, type components } from 'firmware-updates-client';
 
+import type { Run, RunItem, RunState, Seen } from './bulk.ts';
+
 export type Offer = components['schemas']['Offer'];
 export type Status = components['schemas']['Status'];
 export type Staged = components['schemas']['Staged'];
+export type RunAnswer = components['schemas']['RunAnswer'];
 export type Channel = 'stable' | 'beta';
+
+/** The path a printer's record keeps its state under. */
+const STATE_PATH = '/state';
+
+/** The flash, as the state vocabulary names it. */
+const FLASH_VERB = 'core.command.flash';
 
 export interface Api {
   status(models: readonly string[], signal?: AbortSignal): Promise<Status>;
@@ -22,14 +31,49 @@ export interface Api {
     model: string,
     offer: NonNullable<Offer>,
   ): Promise<string>;
+  /** Downloads one image into the server's storage. The module checks it there; a file that fails is refused. */
+  stage(model: string, tag: string): Promise<Staged>;
+  /** Copies a staged image to the printer's USB drive. Answers the path on the printer. */
+  send(deviceId: string, staged: Staged): Promise<string>;
   /** Sends `core.command.flash` for a file on the printer's USB drive. The printer restarts. */
   flash(deviceId: string, path: string): Promise<void>;
+  /** Every printer this person sees, read now from the server, by id. */
+  seen(): Promise<Map<string, Seen & { kind: string }>>;
+  /** For each device kind, the states the server says a flash is sent from. A kind it names none for is absent. */
+  flashStates(): Promise<Map<string, string[]>>;
+  /** The newest bulk run, and whether a page is driving it. */
+  run(): Promise<RunAnswer>;
+  /** Records a bulk run. Rejects while another page drives a different one. */
+  saveRun(run: { id: string; state: RunState; items: RunItem[] }): Promise<Run>;
 }
 
 export const apiOn = (host: ModuleHost): Api => {
   const routes = bind(host.client);
   const until = (signal?: AbortSignal): AbortSignal =>
     signal === undefined ? host.signal : AbortSignal.any([signal, host.signal]);
+
+  const stage: Api['stage'] = (model, tag) =>
+    routes.stageFirmware({ body: { model, tag } }, until());
+
+  const send: Api['send'] = async (deviceId, staged) => {
+    const sent = await host.client.sendDeviceFile(
+      {
+        path: { device_id: deviceId },
+        body: {
+          storage: staged.storage,
+          source: staged.path,
+          path: `usb/${staged.printer_file}`,
+          replace: true,
+        },
+      },
+      until(),
+    );
+    const landed = (sent as { path?: string }).path;
+
+    return landed !== undefined && landed !== ''
+      ? landed
+      : `/usb/${staged.printer_file}`;
+  };
 
   return {
     status: (models, signal) =>
@@ -43,32 +87,66 @@ export const apiOn = (host: ModuleHost): Api => {
         until(),
       );
     },
+    seen: async () => {
+      const all = new Map<string, Seen & { kind: string }>();
+      for (let offset = 0; ;) {
+        const page = await host.client.listDevices(
+          { query: { limit: 200, offset } },
+          until(),
+        );
+        const items = page.items ?? [];
+        for (const device of items) {
+          const state = device.state[STATE_PATH];
+          all.set(device.id, {
+            kind: device.kind,
+            connected: device.connected,
+            state: typeof state === 'string' ? state : undefined,
+            firmware: device.firmware,
+            capabilities: device.capabilities,
+            verbs: device.verbs,
+          });
+        }
+        offset += items.length;
+        if (items.length === 0 || offset >= page.total) break;
+      }
+
+      return all;
+    },
+    flashStates: async () => {
+      const answer = await host.client.getDeviceStateVocabulary({}, until());
+      const byKind = new Map<string, string[]>();
+      for (const entry of answer.items ?? []) {
+        // A state lists the verbs it accepts. A kind may also name the verb
+        // on a transition, which is read the same way.
+        const from = [
+          ...(entry.states ?? [])
+            .filter((state) => (state.accepts ?? []).includes(FLASH_VERB))
+            .map((state) => state.state),
+          ...(entry.transitions ?? [])
+            .filter((transition) => transition.verb === FLASH_VERB)
+            .map((transition) => transition.from),
+        ];
+        const held = byKind.get(entry.kind) ?? [];
+        if (from.length > 0)
+          byKind.set(entry.kind, [...new Set([...held, ...from])]);
+      }
+
+      return byKind;
+    },
+    run: () => routes.readFirmwareRun({}, until()),
+    saveRun: async (run) => {
+      const answer = await routes.writeFirmwareRun({ body: run }, until());
+      if (answer.run === null) throw new Error('the run was not kept');
+
+      return answer.run;
+    },
     refresh: async () => {
       await routes.refreshFirmwareReleases({}, until());
     },
-    transfer: async (deviceId, model, offer) => {
-      const staged = await routes.stageFirmware(
-        { body: { model, tag: offer.tag } },
-        until(),
-      );
-      const sent = await host.client.sendDeviceFile(
-        {
-          path: { device_id: deviceId },
-          body: {
-            storage: staged.storage,
-            source: staged.path,
-            path: `usb/${staged.printer_file}`,
-            replace: true,
-          },
-        },
-        until(),
-      );
-      const landed = (sent as { path?: string }).path;
-
-      return landed !== undefined && landed !== ''
-        ? landed
-        : `/usb/${staged.printer_file}`;
-    },
+    stage,
+    send,
+    transfer: async (deviceId, model, offer) =>
+      send(deviceId, await stage(model, offer.tag)),
     flash: async (deviceId, path) => {
       await host.client.sendDeviceCommand(
         {

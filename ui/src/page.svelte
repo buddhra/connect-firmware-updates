@@ -1,18 +1,39 @@
 <script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+
   import {
     Badge,
     Button,
     Card,
     CardContent,
+    Checkbox,
+    ConfirmDialog,
     Table,
     TableBody,
     TableCell,
     TableHead,
     TableHeader,
     TableRow,
+    ToggleGroup,
+    ToggleGroupItem,
     PageHeader,
   } from '@prusa/connect-ui/primitives';
 
+  import type { Staged } from './api';
+  import {
+    adopt,
+    COPIES_AT_ONCE,
+    flashGuard,
+    follow,
+    FOLLOW_MINUTES,
+    guardReason,
+    pool,
+    type Run,
+    type RunItem,
+    type Seen,
+    tally,
+    type Track,
+  } from './bulk.ts';
   import { heldApi, heldHost, heldStatus } from './host';
   import { verdictFor } from './state.svelte';
 
@@ -32,6 +53,9 @@
   let failure = $state<string | undefined>(undefined);
   const problem = $derived(failure ?? status?.error ?? statusStore.error);
 
+  const said = (err: unknown): string =>
+    err instanceof Error ? err.message : String(err);
+
   const checkNow = async () => {
     checking = true;
     failure = undefined;
@@ -39,7 +63,7 @@
       await api.refresh();
       await statusStore.reload();
     } catch (err) {
-      failure = err instanceof Error ? err.message : String(err);
+      failure = said(err);
     } finally {
       checking = false;
     }
@@ -47,6 +71,344 @@
 
   const when = (iso: string | undefined) =>
     iso ? new Date(iso).toLocaleString() : t('firmware-updates.page.never');
+
+  const rows = $derived(
+    devices.map((device) => ({
+      device,
+      v: verdictFor(status, device.id, device.model, device.firmware),
+    })),
+  );
+
+  // ─── Choosing printers ────────────────────────────────────────────────────
+  // Only a printer whose installed firmware is older than the newest of its
+  // channel can be chosen, so a run never installs an older or an equal one.
+  const ALL = 'all';
+  const outOfDate = $derived(
+    rows.filter((row) => row.v.kind === 'update' && row.v.offer !== undefined),
+  );
+  const models = $derived(
+    [...new Set(outOfDate.map((row) => row.device.model))].sort(),
+  );
+  let modelFilter = $state(ALL);
+  // A plain list: `svelte/reactivity` is not among the modules the app shares
+  // with a bundle, so its sets and maps would bring a second Svelte runtime.
+  let selected = $state<string[]>([]);
+
+  const selectOutOfDate = () => {
+    selected = outOfDate
+      .filter((row) => modelFilter === ALL || row.device.model === modelFilter)
+      .map((row) => row.device.id);
+  };
+
+  const picked = $derived(
+    outOfDate.filter((row) => selected.includes(row.device.id)),
+  );
+
+  // ─── The run ──────────────────────────────────────────────────────────────
+  // This page drives a run: it copies and it sends every flash, as the person
+  // who is signed in. The module only keeps the record. When this page goes
+  // away nothing more is sent, and the next page reads what was left.
+  let run = $state<Run | undefined>(undefined);
+  /** This page started the run, or took it over, and writes its record. */
+  let driving = $state(false);
+  /** Another page is driving the run shown. */
+  let elsewhere = $state(false);
+  /** The run shown was left by a page that was closed. */
+  let interrupted = $state(false);
+  let runProblem = $state<string | undefined>(undefined);
+  let confirmInstall = $state(false);
+  let alive = true;
+  // Read by the follow loop only, never drawn, so it need not be reactive.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const tracks = new Map<string, Track>();
+
+  const locked = $derived(run !== undefined && run.state !== 'done');
+  const byDevice = $derived(
+    new Map((run?.items ?? []).map((item) => [item.device, item])),
+  );
+  const counts = $derived(tally(run?.items ?? []));
+  const copied = $derived(
+    (run?.items ?? []).filter(
+      (item) => item.phase === 'copied' && item.path !== undefined,
+    ),
+  );
+
+  // One write at a time, in order, so an older record never lands on a newer.
+  let writing: Promise<void> = Promise.resolve();
+  const save = (): Promise<void> => {
+    writing = writing.then(async () => {
+      if (run === undefined || !driving) return;
+      try {
+        await api.saveRun({
+          id: run.id,
+          state: run.state,
+          items: $state.snapshot(run.items),
+        });
+      } catch (err) {
+        runProblem = said(err);
+      }
+    });
+
+    return writing;
+  };
+
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  const newId = (): string =>
+    typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+  const startCopy = async () => {
+    if (locked || picked.length === 0) return;
+    runProblem = undefined;
+    const now = new Date().toISOString();
+    const items: RunItem[] = picked.map((row) => ({
+      device: row.device.id,
+      name: row.device.name !== '' ? row.device.name : row.device.id,
+      model: row.device.model,
+      from: row.device.firmware,
+      version: row.v.offer?.version ?? '',
+      tag: row.v.offer?.tag ?? '',
+      phase: 'waiting',
+    }));
+    const fresh: Run = {
+      id: newId(),
+      state: 'copying',
+      started: now,
+      updated: now,
+      by: '',
+      items,
+    };
+
+    // The record is written first: the module refuses it while another page
+    // drives a run, and then nothing is copied.
+    try {
+      await api.saveRun({ id: fresh.id, state: fresh.state, items });
+    } catch (err) {
+      runProblem = said(err);
+
+      return;
+    }
+
+    run = fresh;
+    driving = true;
+    elsewhere = false;
+    interrupted = false;
+    tracks.clear();
+    selected = [];
+
+    // Printers of one model share one image. It is downloaded and checked by
+    // the module once, and that same checked file goes to each of them.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this run, never drawn
+    const staged = new Map<string, Promise<Staged>>();
+    await pool(run.items, COPIES_AT_ONCE, async (item) => {
+      if (!alive) return;
+      item.phase = 'copying';
+      void save();
+      try {
+        const key = `${item.model}|${item.tag}`;
+        let image = staged.get(key);
+        if (image === undefined) {
+          image = api.stage(item.model, item.tag);
+          staged.set(key, image);
+        }
+        item.path = await api.send(item.device, await image);
+        item.phase = 'copied';
+      } catch (err) {
+        item.phase = 'copy_failed';
+        item.reason = said(err);
+      }
+      void save();
+    });
+
+    if (!alive) return;
+    run.state = run.items.some((item) => item.phase === 'copied')
+      ? 'copied'
+      : 'done';
+    if (run.state === 'done') driving = false;
+    await save();
+  };
+
+  const install = async () => {
+    if (run === undefined || !driving || run.state !== 'copied') return;
+    runProblem = undefined;
+    run.state = 'installing';
+    await save();
+
+    // The states the server says take a flash, when it says. Without them the
+    // resting states alone decide.
+    const accepting = await api
+      .flashStates()
+      .catch(() => new Map<string, string[]>());
+
+    let seen = new Map<string, Seen & { kind: string }>();
+    let readAt = 0;
+    for (const item of run.items) {
+      // Only a printer whose copy landed is flashed. Closing the page ends
+      // the loop: nothing more is sent.
+      if (item.phase !== 'copied' || item.path === undefined) continue;
+      if (!alive || host.signal.aborted) return;
+
+      try {
+        if (Date.now() - readAt > 3_000) {
+          seen = await api.seen();
+          readAt = Date.now();
+        }
+        const now = seen.get(item.device);
+        const guard = flashGuard(
+          now,
+          now === undefined ? undefined : accepting.get(now.kind),
+        );
+        if (!guard.ok) {
+          item.phase = 'skipped';
+          item.reason = guardReason(guard);
+        } else {
+          await api.flash(item.device, item.path);
+          item.phase = 'flash_sent';
+          item.flashed_at = new Date().toISOString();
+        }
+      } catch (err) {
+        item.phase = 'flash_failed';
+        item.reason = said(err);
+      }
+      void save();
+    }
+
+    run.state = 'following';
+    await save();
+    await followAll();
+  };
+
+  // Looks at every flashed printer until each has come back on the new
+  // version, come back on the old one, or run out of time.
+  const followAll = async () => {
+    while (
+      alive &&
+      driving &&
+      run?.items.some((item) => item.phase === 'flash_sent') === true
+    ) {
+      try {
+        const seen = await api.seen();
+        const now = Date.now();
+        for (const item of run.items) {
+          if (item.phase !== 'flash_sent') continue;
+          const step = follow(
+            item,
+            seen.get(item.device),
+            tracks.get(item.device) ?? { wentAway: false },
+            now,
+          );
+          tracks.set(item.device, step.track);
+          if (step.phase !== item.phase) item.phase = step.phase;
+        }
+      } catch {
+        // The server did not answer this once. The next look is in ten seconds.
+      }
+      await save();
+      if (run.items.some((item) => item.phase === 'flash_sent')) {
+        await pause(10_000);
+      }
+    }
+
+    if (!alive || run === undefined || !driving) return;
+    run.state = 'done';
+    await save();
+    driving = false;
+  };
+
+  /** Ends a run whose copies are on the printers without installing them. */
+  const discard = async () => {
+    if (run === undefined || !driving || run.state !== 'copied') return;
+    run.state = 'done';
+    await save();
+    driving = false;
+  };
+
+  // Reads the record another page left. A run nobody drives any more is taken
+  // over: that sends nothing, it only follows the flashes already sent.
+  // Read through a function: the answer can arrive after this page began a
+  // run of its own or was closed, which a narrowed variable would not show.
+  const notMine = (): boolean => driving || !alive;
+  const readRun = async () => {
+    if (notMine()) return;
+    try {
+      const answer = await api.run();
+      if (notMine()) return;
+      if (answer.run === null) return;
+      if (answer.run.state === 'done') {
+        run = answer.run;
+        elsewhere = false;
+      } else if (answer.active) {
+        run = answer.run;
+        elsewhere = true;
+      } else {
+        run = adopt(answer.run, t('firmware-updates.run.closed'));
+        elsewhere = false;
+        interrupted = true;
+        driving = true;
+        await save();
+        if (run.state === 'following') await followAll();
+        else driving = false;
+      }
+    } catch (err) {
+      runProblem = said(err);
+    }
+  };
+
+  let beat: ReturnType<typeof setInterval> | undefined;
+  onMount(() => {
+    void readRun();
+    // While this page drives, the record is written every ten seconds, which
+    // is how the module knows the page is still open. While another page
+    // drives, the record is read to show its progress.
+    beat = setInterval(() => {
+      if (driving && run !== undefined && run.state !== 'done') void save();
+      else if (elsewhere) void readRun();
+    }, 10_000);
+  });
+  onDestroy(() => {
+    alive = false;
+    if (beat !== undefined) clearInterval(beat);
+  });
+
+  const phaseText = (item: RunItem): string => {
+    if (item.phase === 'skipped') {
+      const [why, state] = (item.reason ?? '').split(':');
+
+      return t(`firmware-updates.run.skip.${why ?? 'busy'}`, {
+        state: state ?? '',
+      });
+    }
+
+    return t(`firmware-updates.run.phase.${item.phase}`, {
+      reason: item.reason ?? '',
+      version: item.version,
+      minutes: String(FOLLOW_MINUTES),
+    });
+  };
+
+  const phaseVariant = (
+    phase: RunItem['phase'],
+  ): 'outline' | 'info' | 'success' | 'warning' | 'destructive' => {
+    switch (phase) {
+      case 'updated':
+        return 'success';
+      case 'skipped':
+        return 'warning';
+      case 'copy_failed':
+      case 'flash_failed':
+      case 'same_version':
+      case 'no_return':
+        return 'destructive';
+      case 'copying':
+      case 'flash_sent':
+        return 'info';
+      default:
+        return 'outline';
+    }
+  };
 </script>
 
 <div class="flex flex-col gap-4">
@@ -82,6 +444,108 @@
     </p>
   {/if}
 
+  {#if devices.length > 0}
+    <Card>
+      <CardContent>
+        <div class="flex flex-col gap-3">
+          {#if run !== undefined}
+            <p class="text-sm font-medium">
+              {#if elsewhere}
+                {t('firmware-updates.run.elsewhere')}
+              {:else if interrupted}
+                {t('firmware-updates.run.interrupted')}
+              {:else}
+                {t(`firmware-updates.run.state.${run.state}`)}
+              {/if}
+            </p>
+            <p class="text-sm text-muted-foreground">
+              {t('firmware-updates.run.summary', {
+                when: when(run.started),
+                total: String(run.items.length),
+                updated: String(counts.updated),
+                skipped: String(counts.skipped),
+                failed: String(
+                  counts.copy_failed +
+                    counts.flash_failed +
+                    counts.same_version +
+                    counts.no_return,
+                ),
+                working: String(
+                  counts.waiting +
+                    counts.copying +
+                    counts.copied +
+                    counts.flash_sent,
+                ),
+              })}
+            </p>
+          {/if}
+          {#if runProblem !== undefined}
+            <p class="text-sm text-destructive-text">
+              {t('firmware-updates.section.failed', { reason: runProblem })}
+            </p>
+          {/if}
+
+          <div class="flex flex-wrap items-center gap-2">
+            {#if !locked}
+              {#if models.length > 1}
+                <ToggleGroup
+                  type="single"
+                  size="sm"
+                  aria-label={t('firmware-updates.page.model')}
+                  value={modelFilter}
+                  onValueChange={(value: string) =>
+                    (modelFilter = value === '' ? ALL : value)}
+                >
+                  <ToggleGroupItem value={ALL}
+                    >{t('firmware-updates.bulk.allModels')}</ToggleGroupItem
+                  >
+                  {#each models as model (model)}
+                    <ToggleGroupItem value={model}>{model}</ToggleGroupItem>
+                  {/each}
+                </ToggleGroup>
+              {/if}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={outOfDate.length === 0}
+                onclick={selectOutOfDate}
+                >{t('firmware-updates.bulk.selectOutOfDate')}</Button
+              >
+              {#if selected.length > 0}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onclick={() => (selected = [])}
+                  >{t('firmware-updates.bulk.clear')}</Button
+                >
+              {/if}
+              <Button
+                size="sm"
+                disabled={picked.length === 0}
+                onclick={() => void startCopy()}
+                >{t('firmware-updates.bulk.copy', {
+                  count: String(picked.length),
+                })}</Button
+              >
+            {:else if driving && run?.state === 'copied'}
+              <Button
+                size="sm"
+                disabled={copied.length === 0}
+                onclick={() => (confirmInstall = true)}
+                >{t('firmware-updates.bulk.install', {
+                  count: String(copied.length),
+                })}</Button
+              >
+              <Button size="sm" variant="ghost" onclick={() => void discard()}
+                >{t('firmware-updates.bulk.discard')}</Button
+              >
+            {/if}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  {/if}
+
   <Card>
     <CardContent>
       {#if devices.length === 0}
@@ -92,28 +556,43 @@
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead></TableHead>
               <TableHead>{t('firmware-updates.page.printer')}</TableHead>
               <TableHead>{t('firmware-updates.page.model')}</TableHead>
               <TableHead>{t('firmware-updates.section.installed')}</TableHead>
               <TableHead>{t('firmware-updates.section.channel')}</TableHead>
               <TableHead>{t('firmware-updates.section.newest')}</TableHead>
               <TableHead></TableHead>
+              <TableHead>{t('firmware-updates.run.column')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {#each devices as device (device.id)}
-              {@const v = verdictFor(
-                status,
-                device.id,
-                device.model,
-                device.firmware,
-              )}
+            {#each rows as { device, v } (device.id)}
+              {@const item = byDevice.get(device.id)}
+              {@const name = device.name !== '' ? device.name : device.id}
               <TableRow>
+                <TableCell>
+                  <Checkbox
+                    aria-label={t('firmware-updates.bulk.select', { name })}
+                    checked={selected.includes(device.id)}
+                    disabled={locked ||
+                      v.kind !== 'update' ||
+                      v.offer === undefined}
+                    onCheckedChange={(checked: boolean) => {
+                      selected = checked
+                        ? [
+                            ...selected.filter((id) => id !== device.id),
+                            device.id,
+                          ]
+                        : selected.filter((id) => id !== device.id);
+                    }}
+                  />
+                </TableCell>
                 <TableCell>
                   <a
                     class="text-link underline-offset-4 hover:underline"
                     href={`/printers/${encodeURIComponent(device.id)}`}
-                    >{device.name !== '' ? device.name : device.id}</a
+                    >{name}</a
                   >
                 </TableCell>
                 <TableCell>{device.model}</TableCell>
@@ -141,6 +620,13 @@
                     >
                   {/if}
                 </TableCell>
+                <TableCell>
+                  {#if item !== undefined}
+                    <Badge variant={phaseVariant(item.phase)}
+                      >{phaseText(item)}</Badge
+                    >
+                  {/if}
+                </TableCell>
               </TableRow>
             {/each}
           </TableBody>
@@ -149,4 +635,32 @@
     </CardContent>
   </Card>
   <p class="text-xs text-muted-foreground">{t('firmware-updates.page.how')}</p>
+
+  <ConfirmDialog
+    bind:open={confirmInstall}
+    title={t('firmware-updates.confirmBulk.title', {
+      count: String(copied.length),
+    })}
+    description={t('firmware-updates.confirmBulk.body')}
+    confirmLabel={t('firmware-updates.confirmBulk.confirm', {
+      count: String(copied.length),
+    })}
+    onConfirm={() => {
+      confirmInstall = false;
+      void install();
+    }}
+  >
+    <ul class="flex max-h-64 flex-col gap-1 overflow-y-auto text-sm">
+      {#each copied as item (item.device)}
+        <li>
+          {t('firmware-updates.confirmBulk.line', {
+            name: item.name,
+            model: item.model,
+            from: item.from !== '' ? item.from : '–',
+            version: item.version,
+          })}
+        </li>
+      {/each}
+    </ul>
+  </ConfirmDialog>
 </div>

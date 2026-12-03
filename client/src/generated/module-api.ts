@@ -44,6 +44,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The newest bulk run
+         * @description The newest bulk run and what became of each printer in it, and whether a page is still driving it. The host takes view_resource on the module's instance before this is called.
+         */
+        get: operations["read-firmware-run"];
+        /**
+         * Record a bulk run
+         * @description Records a bulk run as the page driving it reports it. This only keeps the record: copying and flashing are the page's own calls to the core, as the person. A run with another id is refused with RUN_ACTIVE while a page wrote the held one within 45 seconds. The host takes operate_resource.
+         */
+        put: operations["write-firmware-run"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/stage": {
         parameters: {
             query?: never;
@@ -155,6 +179,41 @@ export interface components {
             /** @description The printer code the file's header names, such as 1.4.0. */
             built_for: string;
         };
+        RunItem: {
+            device: string;
+            name: string;
+            model: string;
+            from: string;
+            version: string;
+            tag: string;
+            /** @enum {string} */
+            phase: "waiting" | "copying" | "copied" | "copy_failed" | "skipped" | "flash_sent" | "flash_failed" | "updated" | "same_version" | "no_return";
+            reason?: string;
+            path?: string;
+            /** Format: date-time */
+            flashed_at?: string;
+        };
+        RunWrite: {
+            id: string;
+            /** @enum {string} */
+            state: "copying" | "copied" | "installing" | "following" | "done";
+            items: components["schemas"]["RunItem"][];
+        };
+        Run: {
+            id: string;
+            /** @enum {string} */
+            state: "copying" | "copied" | "installing" | "following" | "done";
+            /** Format: date-time */
+            started: string;
+            /** Format: date-time */
+            updated: string;
+            by: string;
+            items: components["schemas"]["RunItem"][];
+        };
+        RunAnswer: {
+            run: components["schemas"]["Run"] | null;
+            active: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -207,6 +266,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Refreshed"];
+                };
+            };
+        };
+    };
+    "read-firmware-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunAnswer"];
+                };
+            };
+        };
+    };
+    "write-firmware-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunWrite"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunAnswer"];
                 };
             };
         };
