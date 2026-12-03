@@ -10,7 +10,15 @@
      3. the utilities this module names, and nothing else. `moduleBuild()`
         scopes them to the module's own markup. The preflight is not here: it
         would restyle the host page
-     4. the tree Tailwind reads class names out of, which is this module's own
+     4. the tree Tailwind reads class names out of, which is this module's own,
+        less its tests: a word in a test would otherwise emit a utility of
+        that name
+
+   Stacks in this module are `grid grid-cols-1 gap-*`, never `flex flex-col`
+   (`grid-cols-1` keeps a wide child, such as a code block, inside the stack). A module's
+   utilities reach the library's components drawn inside its slot and arrive
+   after the host's, so this module's `.flex-col` would beat a variant such as
+   the `@sm/kv:flex-row` that lays out a KeyValueList row.
 
    docs/src/content/docs/styling-a-module.md is the page behind this. */
 @reference 'tailwindcss';
@@ -19,3 +27,4 @@
   @tailwind utilities;
 }
 @source './';
+@source not './**/*.test.ts';

@@ -3,6 +3,21 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.2.1 - 2026-12-03
+
+### Changed
+
+- The Firmware Updates section on a printer's Status tab looks like the sections around it: it
+  sits in a card, lists installed and newest version the way the printer's details are listed,
+  and says what happened in the same notices and error boxes as the rest of Prusa Connect.
+- A printer that is already on the newest version no longer offers the copy as its main button.
+  The copy is still there as a link, to install the same version again.
+- *Install now* is switched off, with the reason, for a person who may not install firmware on
+  that printer. Before, it failed only after it was pressed.
+- The release notes open in place under *Release notes*, and dates follow the language chosen in
+  Prusa Connect.
+- The Firmware Updates page says how a run is going in the same notices.
+
 ## 0.2.0 - 2026-12-02
 
 ### Added

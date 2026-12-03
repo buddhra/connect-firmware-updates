@@ -1,13 +1,17 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
 
+  import { formatDateTime } from '@prusa/connect-ui/i18n';
   import {
+    Alert,
+    AlertDescription,
     Badge,
     Button,
     Card,
     CardContent,
     Checkbox,
     ConfirmDialog,
+    EmptyState,
     Table,
     TableBody,
     TableCell,
@@ -70,7 +74,7 @@
   };
 
   const when = (iso: string | undefined) =>
-    iso ? new Date(iso).toLocaleString() : t('firmware-updates.page.never');
+    iso ? formatDateTime(iso) : t('firmware-updates.page.never');
 
   // The firmware a printer reported when this page last read it itself while
   // following a run. The fleet's record is not read again after a restart, so
@@ -131,6 +135,11 @@
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const tracks = new Map<string, Track>();
 
+  const runTone = $derived.by((): 'info' | 'warning' | 'default' => {
+    if (elsewhere) return 'info';
+
+    return interrupted ? 'warning' : 'default';
+  });
   const locked = $derived(run !== undefined && run.state !== 'done');
   const byDevice = $derived(
     new Map((run?.items ?? []).map((item) => [item.device, item])),
@@ -422,7 +431,7 @@
   };
 </script>
 
-<div class="flex flex-col gap-4">
+<div class="grid grid-cols-1 gap-4">
   <PageHeader title={t('firmware-updates.page.title')}>
     {#snippet actions()}
       <Button
@@ -448,52 +457,62 @@
     {t('firmware-updates.page.checked', { when: when(status?.checked) })}
   </p>
   {#if problem !== undefined}
-    <p class="text-sm text-destructive-text">
-      {t('firmware-updates.section.failed', {
-        reason: problem,
-      })}
-    </p>
+    <Alert variant="destructive">
+      <AlertDescription
+        >{t('firmware-updates.section.failed', {
+          reason: problem,
+        })}</AlertDescription
+      >
+    </Alert>
   {/if}
 
   {#if devices.length > 0}
     <Card>
       <CardContent>
-        <div class="flex flex-col gap-3">
+        <div class="grid grid-cols-1 gap-3">
           {#if run !== undefined}
-            <p class="text-sm font-medium">
-              {#if elsewhere}
-                {t('firmware-updates.run.elsewhere')}
-              {:else if interrupted}
-                {t('firmware-updates.run.interrupted')}
-              {:else}
-                {t(`firmware-updates.run.state.${run.state}`)}
-              {/if}
-            </p>
-            <p class="text-sm text-muted-foreground">
-              {t('firmware-updates.run.summary', {
-                when: when(run.started),
-                total: String(run.items.length),
-                updated: String(counts.updated),
-                skipped: String(counts.skipped),
-                failed: String(
-                  counts.copy_failed +
-                    counts.flash_failed +
-                    counts.same_version +
-                    counts.no_return,
-                ),
-                working: String(
-                  counts.waiting +
-                    counts.copying +
-                    counts.copied +
-                    counts.flash_sent,
-                ),
-              })}
-            </p>
+            <Alert variant={runTone}>
+              <AlertDescription>
+                <p class="font-medium">
+                  {#if elsewhere}
+                    {t('firmware-updates.run.elsewhere')}
+                  {:else if interrupted}
+                    {t('firmware-updates.run.interrupted')}
+                  {:else}
+                    {t(`firmware-updates.run.state.${run.state}`)}
+                  {/if}
+                </p>
+                <p>
+                  {t('firmware-updates.run.summary', {
+                    when: when(run.started),
+                    total: String(run.items.length),
+                    updated: String(counts.updated),
+                    skipped: String(counts.skipped),
+                    failed: String(
+                      counts.copy_failed +
+                        counts.flash_failed +
+                        counts.same_version +
+                        counts.no_return,
+                    ),
+                    working: String(
+                      counts.waiting +
+                        counts.copying +
+                        counts.copied +
+                        counts.flash_sent,
+                    ),
+                  })}
+                </p>
+              </AlertDescription>
+            </Alert>
           {/if}
           {#if runProblem !== undefined}
-            <p class="text-sm text-destructive-text">
-              {t('firmware-updates.section.failed', { reason: runProblem })}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription
+                >{t('firmware-updates.section.failed', {
+                  reason: runProblem,
+                })}</AlertDescription
+              >
+            </Alert>
           {/if}
 
           <div class="flex flex-wrap items-center gap-2">
@@ -560,9 +579,11 @@
   <Card>
     <CardContent>
       {#if devices.length === 0}
-        <p class="text-sm text-muted-foreground">
-          {t('firmware-updates.page.empty')}
-        </p>
+        <EmptyState
+          size="sm"
+          heading={t('firmware-updates.page.empty')}
+          description={t('firmware-updates.page.emptyNote')}
+        />
       {:else}
         <Table>
           <TableHeader>
@@ -600,11 +621,15 @@
                   />
                 </TableCell>
                 <TableCell>
-                  <a
-                    class="text-link underline-offset-4 hover:underline"
-                    href={`/printers/${encodeURIComponent(device.id)}`}
-                    >{name}</a
-                  >
+                  <Button variant="link">
+                    {#snippet child({ props })}
+                      <a
+                        {...props}
+                        href={`/printers/${encodeURIComponent(device.id)}`}
+                        >{name}</a
+                      >
+                    {/snippet}
+                  </Button>
                 </TableCell>
                 <TableCell>{device.model}</TableCell>
                 <TableCell>{firmware !== '' ? firmware : '–'}</TableCell>
@@ -659,7 +684,7 @@
       void install();
     }}
   >
-    <ul class="flex max-h-64 flex-col gap-1 overflow-y-auto text-sm">
+    <ul class="grid max-h-64 grid-cols-1 gap-1 overflow-y-auto text-sm">
       {#each copied as item (item.device)}
         <li>
           {t('firmware-updates.confirmBulk.line', {
