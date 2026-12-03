@@ -25,11 +25,8 @@
   "firmware-updates.section.newest": "Neueste",
   "firmware-updates.section.betaHint": "Diesem Drucker werden Alpha-, Beta- und RC-Versionen angeboten. Vorabversionen können Fehler haben.",
   "firmware-updates.section.onGithub": "Release auf GitHub",
-  "firmware-updates.section.showNotes": "Änderungen anzeigen",
-  "firmware-updates.section.hideNotes": "Änderungen ausblenden",
   "firmware-updates.section.noOffer": "Auf diesem Kanal gibt es noch keine Firmware. Später erneut prüfen.",
   "firmware-updates.section.transfer": "{version} auf den Drucker kopieren",
-  "firmware-updates.section.transferring": "Lade herunter und kopiere auf den USB-Stick des Druckers…",
   "firmware-updates.section.transferred": "Die Firmware liegt als {path} auf dem Drucker. Sie ist noch nicht installiert.",
   "firmware-updates.section.flash": "{version} jetzt installieren",
   "firmware-updates.section.flashing": "Der Drucker installiert die Firmware und startet neu. Er verbindet sich nach ein paar Minuten von selbst wieder.",
@@ -75,5 +72,11 @@
   "firmware-updates.confirmBulk.title": "Die Firmware jetzt auf {count} Druckern installieren?",
   "firmware-updates.confirmBulk.body": "Jeder Drucker unten startet sofort neu und installiert die daneben genannte Firmware. Ein Drucker, der druckt, pausiert, beschäftigt oder im Fehlerzustand ist, wird übersprungen. Schalte keinen davon während der Installation aus und lass diese Seite geöffnet, bis jeder Drucker wieder da ist.",
   "firmware-updates.confirmBulk.line": "{name} ({model}): {from} → {version}",
-  "firmware-updates.confirmBulk.confirm": "Auf {count} installieren"
+  "firmware-updates.confirmBulk.confirm": "Auf {count} installieren",
+  "firmware-updates.section.released": "Veröffentlicht",
+  "firmware-updates.section.notes": "Versionshinweise",
+  "firmware-updates.section.reinstall": "{version} erneut auf den Drucker kopieren",
+  "firmware-updates.section.forbidden": "Du darfst auf diesem Drucker keine Firmware installieren. Der Besitzer darf es, und wer von ihm diese Berechtigung bekommen hat.",
+  "firmware-updates.section.loading": "Firmware-Releases werden gelesen",
+  "firmware-updates.page.emptyNote": "Ein Drucker erscheint hier, sobald er mit diesem Server verbunden ist."
 }

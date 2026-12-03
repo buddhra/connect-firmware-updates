@@ -126,8 +126,8 @@ as the Home Assistant add-on.
    curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
      https://connect.example.com/api/v1/modules -d '{
        "module": "github.com/buddhra/connect-firmware-updates",
-       "version": "0.2.0",
-       "from": "https://github.com/buddhra/connect-firmware-updates/releases/download/v0.2.0/firmware-updates_0.2.0.tar.gz",
+       "version": "0.2.1",
+       "from": "https://github.com/buddhra/connect-firmware-updates/releases/download/v0.2.1/firmware-updates_0.2.1.tar.gz",
        "sha256": "<the 64 hex digits>"
      }'
    ```
