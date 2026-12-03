@@ -4,6 +4,7 @@
 #   make client    regenerate the typed client in client/ from openapi.json
 #   make check     everything CI runs: Go vet and tests, the client is current, the UI's lint, types and build
 #   make release   the release directory the marketplace takes, in release/
+#   make archive   release/ as one .tar.gz and its SHA-256, in dist/
 #   make install   install release/ into a local Prusa Connect data dir, to try it
 #
 # Until the Prusa Connect SDK and the @prusa npm packages are published, both
@@ -25,7 +26,7 @@ PLATFORMS := $(shell sh scripts/platforms.sh)
 RELEASE := release
 export CI ?= true
 
-.PHONY: core client client-check check go-check ui-check ui-build release install clean
+.PHONY: core client client-check check go-check ui-check ui-build release archive install clean
 
 # The checkout is cloned once. To move to another CORE_REF, `rm -rf .core`
 # first.
@@ -96,6 +97,17 @@ release: ui-build core
 	done
 	@echo "$(NAME) $(VERSION) is in $(RELEASE)/"
 
+# The release as one file, which `POST /api/v1/modules` installs from an https
+# address together with its SHA-256. The manifest is at the archive's root.
+# The entries are named without a leading `./`, which the install refuses.
+# COPYFILE_DISABLE keeps macOS tar from adding AppleDouble `._` entries.
+ARCHIVE := dist/$(NAME)_$(VERSION).tar.gz
+archive: release
+	mkdir -p dist
+	cd $(RELEASE) && COPYFILE_DISABLE=1 tar -czf $(CURDIR)/$(ARCHIVE) *
+	cd dist && (sha256sum $(notdir $(ARCHIVE)) 2>/dev/null || shasum -a 256 $(notdir $(ARCHIVE))) > $(notdir $(ARCHIVE)).sha256
+	@cat $(ARCHIVE).sha256
+
 # Installs release/ into bin/try with the pinned core's own `module add`, then
 # prints how to start that core with it. Only this machine's binary is needed.
 TRY := $(CURDIR)/bin/try
@@ -111,4 +123,4 @@ install: release
 	@echo "Finish the first run at http://127.0.0.1:18480 with the setup code it logs, and open Firmware Updates in the sidebar."
 
 clean:
-	rm -rf $(RELEASE) bin ui/dist ui/node_modules client/dist client/node_modules
+	rm -rf $(RELEASE) dist bin ui/dist ui/node_modules client/dist client/node_modules

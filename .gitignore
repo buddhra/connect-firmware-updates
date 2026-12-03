@@ -4,6 +4,7 @@
 /ui/dist/
 /.core/
 /release/
+/dist/
 /bin/
 /client/node_modules/
 /client/dist/
