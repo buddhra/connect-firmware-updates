@@ -73,10 +73,10 @@
   "firmware-updates.confirmBulk.body": "Jeder Drucker unten startet sofort neu und installiert die daneben genannte Firmware. Ein Drucker, der druckt, pausiert, beschäftigt oder im Fehlerzustand ist, wird übersprungen. Schalte keinen davon während der Installation aus und lass diese Seite geöffnet, bis jeder Drucker wieder da ist.",
   "firmware-updates.confirmBulk.line": "{name} ({model}): {from} → {version}",
   "firmware-updates.confirmBulk.confirm": "Auf {count} installieren",
-  "firmware-updates.section.released": "Veröffentlicht",
   "firmware-updates.section.notes": "Versionshinweise",
   "firmware-updates.section.reinstall": "{version} erneut auf den Drucker kopieren",
   "firmware-updates.section.forbidden": "Du darfst auf diesem Drucker keine Firmware installieren. Der Besitzer darf es, und wer von ihm diese Berechtigung bekommen hat.",
   "firmware-updates.section.loading": "Firmware-Releases werden gelesen",
-  "firmware-updates.page.emptyNote": "Ein Drucker erscheint hier, sobald er mit diesem Server verbunden ist."
+  "firmware-updates.page.emptyNote": "Ein Drucker erscheint hier, sobald er mit diesem Server verbunden ist.",
+  "firmware-updates.section.newestValue": "{version} · {date}"
 }

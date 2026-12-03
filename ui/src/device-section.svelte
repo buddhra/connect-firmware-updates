@@ -94,22 +94,19 @@
         mono: true,
       },
     ];
-    if (verdict.offer) {
-      rows.push(
-        {
-          id: 'newest',
-          label: t('firmware-updates.section.newest'),
-          value: verdict.offer.version,
-          mono: true,
-        },
-        {
-          id: 'released',
-          label: t('firmware-updates.section.released'),
-          value: verdict.offer.published
-            ? formatDate(verdict.offer.published)
-            : undefined,
-        },
-      );
+    // A printer already on the newest version has one row: the second would
+    // say the same version again.
+    if (verdict.offer && verdict.kind !== 'current') {
+      rows.push({
+        id: 'newest',
+        label: t('firmware-updates.section.newest'),
+        value: verdict.offer.published
+          ? t('firmware-updates.section.newestValue', {
+              version: verdict.offer.version,
+              date: formatDate(verdict.offer.published),
+            })
+          : verdict.offer.version,
+      });
     }
 
     return rows;
@@ -222,29 +219,166 @@
         <Skeleton class="h-4 w-full" />
       </CardContent>
     {:else}
+      <!-- Two columns once the card is wide enough, as the printer's Info tab
+           lays out its details: what is installed on one side, what can be
+           done about it on the other. One column on a phone or a narrow pane.
+           Queried against the card's own container, which `Card` names. -->
       <CardContent class="grid grid-cols-1 gap-6">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            {#if verdict.kind === 'update'}
-              <Badge variant="warning"
-                >{t('firmware-updates.badge.update')}</Badge
-              >
-            {:else if verdict.kind === 'current'}
-              <Badge variant="success"
-                >{t('firmware-updates.badge.current')}</Badge
-              >
-            {:else if verdict.kind === 'unsupported'}
-              <Badge variant="outline"
-                >{t('firmware-updates.badge.unsupported')}</Badge
-              >
+        <div
+          class="grid grid-cols-1 gap-6 @2xl/card:grid-cols-2 @2xl/card:gap-0"
+        >
+          <section class="grid grid-cols-1 content-start gap-4 @2xl/card:pe-6">
+            <div class="flex flex-wrap items-center gap-2">
+              {#if verdict.kind === 'update'}
+                <Badge variant="warning"
+                  >{t('firmware-updates.badge.update')}</Badge
+                >
+              {:else if verdict.kind === 'current'}
+                <Badge variant="success"
+                  >{t('firmware-updates.badge.current')}</Badge
+                >
+              {:else if verdict.kind === 'unsupported'}
+                <Badge variant="outline"
+                  >{t('firmware-updates.badge.unsupported')}</Badge
+                >
+              {/if}
+              {#if verdict.offer?.prerelease}
+                <Badge variant="info"
+                  >{t('firmware-updates.badge.prerelease')}</Badge
+                >
+              {/if}
+            </div>
+            <KeyValueList rows={facts} absentText="–" />
+            {#if !verdict.offer && status && verdict.kind !== 'unsupported'}
+              <p class="text-sm text-muted-foreground">
+                {t('firmware-updates.section.noOffer')}
+              </p>
             {/if}
-            {#if verdict.offer?.prerelease}
-              <Badge variant="info"
-                >{t('firmware-updates.badge.prerelease')}</Badge
+          </section>
+
+          <section
+            class="grid grid-cols-1 content-start gap-4 border-t border-border pt-6 @2xl/card:border-s @2xl/card:border-t-0 @2xl/card:ps-6 @2xl/card:pt-0"
+          >
+            <div class="grid grid-cols-1 gap-2">
+              <h4 class="text-xs text-muted-foreground">
+                {t('firmware-updates.section.channel')}
+              </h4>
+              <ToggleGroup
+                type="single"
+                size="sm"
+                aria-label={t('firmware-updates.section.channel')}
+                value={channelChoice}
+                disabled={busy !== undefined}
+                onValueChange={(value: string) => void chooseChannel(value)}
               >
+                <ToggleGroupItem value="default"
+                  >{t('firmware-updates.channel.default', {
+                    channel: t(
+                      `firmware-updates.channel.${status?.default_channel ?? 'stable'}`,
+                    ),
+                  })}</ToggleGroupItem
+                >
+                <ToggleGroupItem value="stable"
+                  >{t('firmware-updates.channel.stable')}</ToggleGroupItem
+                >
+                <ToggleGroupItem value="beta"
+                  >{t('firmware-updates.channel.beta')}</ToggleGroupItem
+                >
+              </ToggleGroup>
+              {#if verdict.channel === 'beta'}
+                <p class="text-xs text-muted-foreground">
+                  {t('firmware-updates.section.betaHint')}
+                </p>
+              {/if}
+            </div>
+
+            {#if !device.connected}
+              <Alert variant="warning">
+                <AlertDescription
+                  >{t('firmware-updates.section.offline')}</AlertDescription
+                >
+              </Alert>
+            {:else if onPrinter && !mayFlash}
+              <Alert variant="warning">
+                <AlertDescription
+                  >{t('firmware-updates.section.forbidden')}</AlertDescription
+                >
+              </Alert>
             {/if}
-          </div>
-          {#if verdict.offer}
+
+            <!-- While a flash is followed there is nothing to press. A printer
+                 already on the newest version is offered the copy as a link,
+                 not as the section's main action. -->
+            {#if flashed === undefined && verdict.offer && verdict.kind !== 'unsupported'}
+              <div class="flex flex-wrap items-center gap-2">
+                {#if onPrinter}
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    pending={busy === 'flash'}
+                    disabled={busy !== undefined ||
+                      !device.connected ||
+                      !mayFlash}
+                    onclick={() => (confirmFlash = true)}
+                    >{t('firmware-updates.section.flash', {
+                      version: onPrinter.version,
+                    })}</Button
+                  >
+                {/if}
+                {#if verdict.kind === 'current'}
+                  <Button
+                    variant="link"
+                    pending={busy === 'transfer'}
+                    disabled={busy !== undefined || !device.connected}
+                    onclick={() => (confirmTransfer = true)}
+                    >{t('firmware-updates.section.reinstall', {
+                      version: verdict.offer.version,
+                    })}</Button
+                  >
+                {:else}
+                  <Button
+                    size="sm"
+                    variant={onPrinter ? 'secondary' : 'default'}
+                    pending={busy === 'transfer'}
+                    disabled={busy !== undefined || !device.connected}
+                    onclick={() => (confirmTransfer = true)}
+                    >{t('firmware-updates.section.transfer', {
+                      version: verdict.offer.version,
+                    })}</Button
+                  >
+                {/if}
+              </div>
+            {/if}
+
+            {#if note}
+              <Alert variant={note.tone}>
+                <AlertDescription>{note.text}</AlertDescription>
+              </Alert>
+            {/if}
+            {#if fault}
+              <FaultAlert {fault} />
+            {/if}
+          </section>
+        </div>
+
+        <!-- Both are about the release, so they share a line across the card. -->
+        {#if verdict.offer}
+          <div
+            class="flex flex-wrap items-start justify-between gap-2 border-t border-border pt-4"
+          >
+            {#if verdict.offer.notes}
+              <Collapsible class="min-w-0 flex-1" bind:open={notesOpen}>
+                <CollapsibleTrigger variant="inline">
+                  {t('firmware-updates.section.notes')}
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <CodeBlock
+                    class="mt-3"
+                    value={verdict.offer.notes.replaceAll('\r\n', '\n')}
+                  />
+                </CollapsibleContent>
+              </Collapsible>
+            {/if}
             <Button variant="link">
               {#snippet child({ props })}
                 <a
@@ -256,125 +390,7 @@
                 >
               {/snippet}
             </Button>
-          {/if}
-        </div>
-
-        <KeyValueList rows={facts} absentText="–" />
-
-        <div class="grid grid-cols-1 gap-2">
-          <h4 class="text-xs text-muted-foreground">
-            {t('firmware-updates.section.channel')}
-          </h4>
-          <ToggleGroup
-            type="single"
-            size="sm"
-            aria-label={t('firmware-updates.section.channel')}
-            value={channelChoice}
-            disabled={busy !== undefined}
-            onValueChange={(value: string) => void chooseChannel(value)}
-          >
-            <ToggleGroupItem value="default"
-              >{t('firmware-updates.channel.default', {
-                channel: t(
-                  `firmware-updates.channel.${status?.default_channel ?? 'stable'}`,
-                ),
-              })}</ToggleGroupItem
-            >
-            <ToggleGroupItem value="stable"
-              >{t('firmware-updates.channel.stable')}</ToggleGroupItem
-            >
-            <ToggleGroupItem value="beta"
-              >{t('firmware-updates.channel.beta')}</ToggleGroupItem
-            >
-          </ToggleGroup>
-          {#if verdict.channel === 'beta'}
-            <p class="text-xs text-muted-foreground">
-              {t('firmware-updates.section.betaHint')}
-            </p>
-          {/if}
-        </div>
-
-        {#if verdict.offer?.notes}
-          <Collapsible bind:open={notesOpen}>
-            <CollapsibleTrigger variant="inline">
-              {t('firmware-updates.section.notes')}
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <CodeBlock
-                class="mt-3"
-                value={verdict.offer.notes.replaceAll('\r\n', '\n')}
-              />
-            </CollapsibleContent>
-          </Collapsible>
-        {:else if !verdict.offer && status && verdict.kind !== 'unsupported'}
-          <p class="text-sm text-muted-foreground">
-            {t('firmware-updates.section.noOffer')}
-          </p>
-        {/if}
-
-        {#if !device.connected}
-          <Alert variant="warning">
-            <AlertDescription
-              >{t('firmware-updates.section.offline')}</AlertDescription
-            >
-          </Alert>
-        {:else if onPrinter && !mayFlash}
-          <Alert variant="warning">
-            <AlertDescription
-              >{t('firmware-updates.section.forbidden')}</AlertDescription
-            >
-          </Alert>
-        {/if}
-
-        <!-- While a flash is followed there is nothing to press. A printer
-             already on the newest version is offered the copy as a link, not
-             as the section's main action. -->
-        {#if flashed === undefined && verdict.offer && verdict.kind !== 'unsupported'}
-          <div class="flex flex-wrap items-center gap-2">
-            {#if onPrinter}
-              <Button
-                size="sm"
-                variant="destructive"
-                pending={busy === 'flash'}
-                disabled={busy !== undefined || !device.connected || !mayFlash}
-                onclick={() => (confirmFlash = true)}
-                >{t('firmware-updates.section.flash', {
-                  version: onPrinter.version,
-                })}</Button
-              >
-            {/if}
-            {#if verdict.kind === 'current'}
-              <Button
-                variant="link"
-                pending={busy === 'transfer'}
-                disabled={busy !== undefined || !device.connected}
-                onclick={() => (confirmTransfer = true)}
-                >{t('firmware-updates.section.reinstall', {
-                  version: verdict.offer.version,
-                })}</Button
-              >
-            {:else}
-              <Button
-                size="sm"
-                variant={onPrinter ? 'secondary' : 'default'}
-                pending={busy === 'transfer'}
-                disabled={busy !== undefined || !device.connected}
-                onclick={() => (confirmTransfer = true)}
-                >{t('firmware-updates.section.transfer', {
-                  version: verdict.offer.version,
-                })}</Button
-              >
-            {/if}
           </div>
-        {/if}
-
-        {#if note}
-          <Alert variant={note.tone}>
-            <AlertDescription>{note.text}</AlertDescription>
-          </Alert>
-        {/if}
-        {#if fault}
-          <FaultAlert {fault} />
         {/if}
       </CardContent>
     {/if}

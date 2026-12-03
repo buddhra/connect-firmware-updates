@@ -3,6 +3,17 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.2.2 - 2026-12-03
+
+### Changed
+
+- The Firmware Updates section on a printer's Status tab uses the card's width: what is installed
+  on the left, the channel and the buttons on the right, the release notes across the bottom. On
+  a phone or in a narrow pane it is one column as before.
+- Fewer rows: the release date stands beside the newest version, and a printer already on the
+  newest version shows one version row, not two that say the same.
+- *Release on GitHub* sits on the line of the release notes.
+
 ## 0.2.1 - 2026-12-03
 
 ### Changed

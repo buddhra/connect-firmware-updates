@@ -73,10 +73,10 @@
   "firmware-updates.confirmBulk.body": "Each printer below restarts at once and installs the firmware named beside it. A printer that is printing, paused, busy or in an error is skipped. Do not switch any of them off during the installation, and keep this page open until every printer is back.",
   "firmware-updates.confirmBulk.line": "{name} ({model}): {from} → {version}",
   "firmware-updates.confirmBulk.confirm": "Install on {count}",
-  "firmware-updates.section.released": "Released",
   "firmware-updates.section.notes": "Release notes",
   "firmware-updates.section.reinstall": "Copy {version} to the printer again",
   "firmware-updates.section.forbidden": "You may not install firmware on this printer. Its owner can, and so can a person the owner gave that permission.",
   "firmware-updates.section.loading": "Reading the firmware releases",
-  "firmware-updates.page.emptyNote": "A printer shows here once it is connected to this server."
+  "firmware-updates.page.emptyNote": "A printer shows here once it is connected to this server.",
+  "firmware-updates.section.newestValue": "{version} · {date}"
 }

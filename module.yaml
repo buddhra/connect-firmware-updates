@@ -5,7 +5,7 @@
 # in go.mod.
 name: firmware-updates
 kind: sink
-version: 0.2.1
+version: 0.2.2
 license: MIT
 title: Firmware Updates
 summary: Checks GitHub for new Prusa Buddy firmware for every printer, on the stable or the beta channel you choose per printer. It installs only when you press the button and confirm, on one printer or on many at once.
