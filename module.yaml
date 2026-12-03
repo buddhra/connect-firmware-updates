@@ -5,10 +5,10 @@
 # in go.mod.
 name: firmware-updates
 kind: sink
-version: 0.1.2
+version: 0.2.0
 license: MIT
 title: Firmware Updates
-summary: Checks GitHub for new Prusa Buddy firmware for every printer, on the stable or the beta channel you choose per printer. It installs only when you press the button and confirm.
+summary: Checks GitHub for new Prusa Buddy firmware for every printer, on the stable or the beta channel you choose per printer. It installs only when you press the button and confirm, on one printer or on many at once.
 codeowner: buddhra
 contract_major: 1
 openapi: openapi.json
@@ -50,7 +50,8 @@ options:
 
 needs:
   memory_mib: 64
-  # Keeps the release list and the channel chosen for each printer.
+  # Keeps the release list, the channel chosen for each printer and the
+  # record of the newest bulk run.
   data: true
 
 # A firmware image is written into a storage of this server, so it can be

@@ -3,6 +3,38 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.2.0 - 2026-12-02
+
+### Added
+
+- Update many printers from the Firmware Updates page. Tick printers, or press *Select all out of
+  date* (optionally for one model), then *Copy to selected*. Up to 8 printers are copied to at
+  once, and each row shows waiting, copying, copied or why the copy failed. Printers of different
+  models can be in one run; each gets the image for its own model.
+- *Install on copied* asks once, listing every printer and the version going to it, then starts
+  the installation on each printer whose copy landed. A printer that is printing, paused, busy,
+  in an error, not connected, or that you may not flash is skipped and says why. Skipped printers
+  are not retried; start another run for them.
+- After the installation starts, each printer is followed until it reconnects: *Updated*, *Same
+  version (flash failed?)*, or *Didn't come back in 15 minutes*.
+- One run at a time. The result for each printer is kept on the server, so the page shows the
+  last run when it is opened again. If the page is closed during a run, nothing more is installed
+  and the page says so when it is reopened; an installation a printer had already started goes on
+  by itself.
+
+### Fixed
+
+- After *Install now* on a printer's Status tab, the section follows the printer and says whether
+  it came back on the new version. Before, it went on showing the old version and *Update
+  available* until the page was reloaded, and offered *Copy to the printer* again at once.
+
+### Changed
+
+- The README says that a server switching from the original module has to delete the original's
+  data folder before this one starts.
+- Only a printer whose firmware is older than the newest of its channel can be ticked, so a run
+  never installs an older or an equal version.
+
 ## 0.1.2 - 2026-12-02
 
 The first release of the fork at `github.com/buddhra/connect-firmware-updates`. It installs
