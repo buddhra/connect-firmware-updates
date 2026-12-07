@@ -83,8 +83,11 @@ func parseBBF(b []byte) (BBFHeader, error) {
 // firmware file for it may carry. A model is looked up by codesFor, folded as
 // modelToken compares it. A file serving several models is built for one of
 // them: the MK4/MK4S/MK3.9/MK3.9S file says 1.4.0, the MK3.5/MK3.5S file
-// 1.3.5. Each model's own code is accepted too, in case Prusa splits a file. A
-// model not listed here is offered no installation at all.
+// 1.3.5. The XL+ reports its model as XLP and its own code as 3.1.1
+// (include/common/printer_model_data.hpp in Prusa-Firmware-Buddy), and takes
+// the XL_XL+ file built for the XL. Each model's own code is accepted too, in
+// case Prusa splits a file. A model not listed here is offered no installation
+// at all.
 //
 //nolint:gochecknoglobals // a fixed table.
 var headerCodes = map[string][]string{
@@ -96,6 +99,7 @@ var headerCodes = map[string][]string{
 	"MK3.5S":        {"1.3.5", "1.3.6"},
 	"MINI":          {"2.1.0"},
 	"XL":            {"3.1.0"},
+	"XLP":           {"3.1.0", "3.1.1"},
 	"IX":            {"4.1.0"},
 	"CoreOne":       {"7.1.0"},
 	"CoreOne_INDX":  {"7.10.0"},
