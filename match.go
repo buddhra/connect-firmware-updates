@@ -89,7 +89,7 @@ func assetFits(asset, model, language string) bool {
 	named, hasIndx := false, false
 
 	for _, token := range tokens {
-		switch connectorapi.FoldModel(token) {
+		switch assetModel(token) {
 		case want:
 			named = true
 		case "indx":
@@ -106,4 +106,17 @@ func assetFits(asset, model, language string) bool {
 	}
 
 	return true
+}
+
+// assetModel folds a printer token of an asset name as modelToken folds a
+// model. XL+ is the one token whose folding would lose the model: the XL+
+// reports itself as XLP, and folding drops the plus, which would make it the
+// XL. A CORE One "+" token names a revision of the same model, so it keeps
+// the plain folding.
+func assetModel(token string) string {
+	if strings.EqualFold(token, "XL+") {
+		return connectorapi.FoldModel("XLP")
+	}
+
+	return connectorapi.FoldModel(token)
 }

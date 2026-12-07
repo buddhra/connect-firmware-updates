@@ -3,6 +3,14 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.2.3 - 2026-12-07
+
+### Fixed
+
+- The XL+ is offered its firmware. It reports its model as XLP, which the module did not know,
+  so it found no image for it and refused to check one. It now takes the XL_XL+ file, and the
+  file's header may name either the XL (3.1.0) or the XL+ (3.1.1).
+
 ## 0.2.2 - 2026-12-03
 
 ### Changed

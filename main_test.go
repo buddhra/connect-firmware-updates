@@ -43,6 +43,8 @@ func TestAssetsFitModels(t *testing.T) {
 		{"COREONEL_COREONEL+_firmware_8.0.2.bbf", "CoreOneL", true},
 		{"COREONEL_COREONEL+_firmware_8.0.2.bbf", "CoreOne", false},
 		{"XL_XL+_firmware_8.0.2.bbf", "XL", true},
+		{"XL_XL+_firmware_8.0.2.bbf", "XLP", true},
+		{"MK4_MK4S_MK3.9_MK3.9S_firmware_8.0.2.bbf", "XLP", false},
 		{"MINI_english-german_firmware_8.0.2.bbf", "MINI", true},
 		{"MINI_english-czech_firmware_8.0.2.bbf", "MINI", false},
 		{"PSA-2026-002.md", "MK4S", false},
@@ -132,6 +134,18 @@ func TestImageCheck(t *testing.T) {
 	}
 	if _, err := checkImage(fakeBBF(8, 0, 1, 7, 1, 0), "CoreOne", "8.0.2"); err == nil {
 		t.Error("wrong version accepted")
+	}
+	if _, err := checkImage(fakeBBF(8, 0, 2, 3, 1, 0), "XLP", "8.0.2"); err != nil {
+		t.Errorf("an XL+ refused the XL_XL+ file built for the XL: %v", err)
+	}
+	if _, err := checkImage(fakeBBF(8, 0, 2, 3, 1, 1), "XLP", "8.0.2"); err != nil {
+		t.Errorf("an XL+ refused a file built for its own code: %v", err)
+	}
+	if _, err := checkImage(fakeBBF(8, 0, 2, 1, 4, 0), "XLP", "8.0.2"); err == nil {
+		t.Error("an XL+ accepted an MK4 file")
+	}
+	if _, err := checkImage(fakeBBF(8, 0, 2, 3, 1, 1), "XL", "8.0.2"); err == nil {
+		t.Error("an XL accepted a file built for the XL+")
 	}
 	if _, err := checkImage(fakeBBF(8, 0, 2, 7, 1, 0), "Unknown", "8.0.2"); err == nil {
 		t.Error("unknown model accepted")
