@@ -78,5 +78,6 @@
   "firmware-updates.section.forbidden": "Du darfst auf diesem Drucker keine Firmware installieren. Der Besitzer darf es, und wer von ihm diese Berechtigung bekommen hat.",
   "firmware-updates.section.loading": "Firmware-Releases werden gelesen",
   "firmware-updates.page.emptyNote": "Ein Drucker erscheint hier, sobald er mit diesem Server verbunden ist.",
-  "firmware-updates.section.newestValue": "{version} · {date}"
+  "firmware-updates.section.newestValue": "{version} · {date}",
+  "firmware-updates.page.status": "Status"
 }

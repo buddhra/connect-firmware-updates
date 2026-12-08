@@ -3,6 +3,21 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.2.4 - 2026-12-07
+
+### Added
+
+- The table on the Firmware Updates page sorts by any column: press a column's head to sort by
+  it, and again to turn the order round. Names sort with their numbers as numbers (402 before
+  1024, XL9 before XL10), versions as versions. *Status* puts printers with an update first, and
+  *This run* puts printers that failed or were skipped first. A printer with nothing in the
+  sorted column is always last. The page remembers the order you chose.
+
+### Changed
+
+- Printers are in name order when the page opens. Before, they were in the order the server
+  listed them.
+
 ## 0.2.3 - 2026-12-07
 
 ### Fixed

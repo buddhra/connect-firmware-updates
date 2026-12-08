@@ -15,6 +15,7 @@
     Table,
     TableBody,
     TableCell,
+    SortableTableHead,
     TableHead,
     TableHeader,
     TableRow,
@@ -39,6 +40,13 @@
     type Track,
   } from './bulk.ts';
   import { heldApi, heldHost, heldStatus } from './host';
+  import {
+    nextSort,
+    parseSort,
+    type SortKey,
+    sortRows,
+    sortText,
+  } from './sort.ts';
   import { verdictFor } from './state.svelte';
 
   const host = heldHost();
@@ -96,6 +104,19 @@
   // Only a printer whose installed firmware is older than the newest of its
   // channel can be chosen, so a run never installs an older or an equal one.
   const ALL = 'all';
+  // ─── Order ────────────────────────────────────────────────────────────────
+  // A click on a column's head sorts by it, a second click turns it round. The
+  // choice is kept in the module's own store, so the page opens the way this
+  // person left it.
+  const SORT_STORE_KEY = 'sort';
+  let sort = $state(parseSort(host.store.get(SORT_STORE_KEY)));
+  const sortBy = (key: SortKey) => {
+    sort = nextSort(sort, key);
+    host.store.set(SORT_STORE_KEY, sortText(sort));
+  };
+  const directionOf = (key: SortKey) =>
+    sort.key === key ? sort.direction : undefined;
+
   const outOfDate = $derived(
     rows.filter((row) => row.v.kind === 'update' && row.v.offer !== undefined),
   );
@@ -145,6 +166,17 @@
     new Map((run?.items ?? []).map((item) => [item.device, item])),
   );
   const counts = $derived(tally(run?.items ?? []));
+  const sorted = $derived(
+    sortRows(rows, sort, ({ device, firmware, v }) => ({
+      name: device.name !== '' ? device.name : device.id,
+      model: device.model,
+      installed: firmware,
+      channel: `${v.channel}${v.chosen ? '' : ' default'}`,
+      newest: v.offer?.version,
+      status: v.kind,
+      phase: byDevice.get(device.id)?.phase,
+    })),
+  );
   const copied = $derived(
     (run?.items ?? []).filter(
       (item) => item.phase === 'copied' && item.path !== undefined,
@@ -589,17 +621,59 @@
           <TableHeader>
             <TableRow>
               <TableHead></TableHead>
-              <TableHead>{t('firmware-updates.page.printer')}</TableHead>
-              <TableHead>{t('firmware-updates.page.model')}</TableHead>
-              <TableHead>{t('firmware-updates.section.installed')}</TableHead>
-              <TableHead>{t('firmware-updates.section.channel')}</TableHead>
-              <TableHead>{t('firmware-updates.section.newest')}</TableHead>
-              <TableHead></TableHead>
-              <TableHead>{t('firmware-updates.run.column')}</TableHead>
+              <SortableTableHead
+                label={t('firmware-updates.page.printer')}
+                direction={directionOf('printer')}
+                onSort={() => {
+                  sortBy('printer');
+                }}
+              />
+              <SortableTableHead
+                label={t('firmware-updates.page.model')}
+                direction={directionOf('model')}
+                onSort={() => {
+                  sortBy('model');
+                }}
+              />
+              <SortableTableHead
+                label={t('firmware-updates.section.installed')}
+                direction={directionOf('installed')}
+                onSort={() => {
+                  sortBy('installed');
+                }}
+              />
+              <SortableTableHead
+                label={t('firmware-updates.section.channel')}
+                direction={directionOf('channel')}
+                onSort={() => {
+                  sortBy('channel');
+                }}
+              />
+              <SortableTableHead
+                label={t('firmware-updates.section.newest')}
+                direction={directionOf('newest')}
+                onSort={() => {
+                  sortBy('newest');
+                }}
+              />
+              <SortableTableHead
+                label={t('firmware-updates.page.status')}
+                direction={directionOf('status')}
+                onSort={() => {
+                  sortBy('status');
+                }}
+              />
+              <SortableTableHead
+                label={t('firmware-updates.run.column')}
+                direction={directionOf('run')}
+                onSort={() => {
+                  sortBy('run');
+                }}
+              />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {#each rows as { device, firmware, v } (device.id)}
+            {#each sorted as { device, firmware, v } (device.id)}
               {@const item = byDevice.get(device.id)}
               {@const name = device.name !== '' ? device.name : device.id}
               <TableRow>
