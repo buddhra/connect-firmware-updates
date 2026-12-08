@@ -78,5 +78,6 @@
   "firmware-updates.section.forbidden": "You may not install firmware on this printer. Its owner can, and so can a person the owner gave that permission.",
   "firmware-updates.section.loading": "Reading the firmware releases",
   "firmware-updates.page.emptyNote": "A printer shows here once it is connected to this server.",
-  "firmware-updates.section.newestValue": "{version} · {date}"
+  "firmware-updates.section.newestValue": "{version} · {date}",
+  "firmware-updates.page.status": "Status"
 }
