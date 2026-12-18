@@ -79,5 +79,6 @@
   "firmware-updates.section.loading": "Reading the firmware releases",
   "firmware-updates.page.emptyNote": "A printer shows here once it is connected to this server.",
   "firmware-updates.section.newestValue": "{version} · {date}",
-  "firmware-updates.page.status": "Status"
+  "firmware-updates.page.status": "Status",
+  "firmware-updates.section.busy": "The printer is busy ({state}). The firmware is copied and installed only while the printer is idle or has finished its print: a copy during a print can cause print defects."
 }

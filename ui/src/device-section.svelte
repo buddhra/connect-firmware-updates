@@ -25,7 +25,13 @@
   } from '@prusa/connect-ui/primitives';
 
   import type { Channel } from './api';
-  import { follow, FOLLOW_MINUTES, type Track } from './bulk.ts';
+  import {
+    copyGuard,
+    follow,
+    FOLLOW_MINUTES,
+    guardReason,
+    type Track,
+  } from './bulk.ts';
   import { heldApi, heldHost, heldStatus } from './host';
   import { verdictFor } from './state.svelte';
 
@@ -83,6 +89,22 @@
   const mayFlash = $derived(
     device?.verbs == null || device.verbs.includes(FLASH),
   );
+  // A copy while a printer prints has caused print defects, so the copy is
+  // offered only to a printer at rest. The fleet's record decides what is
+  // drawn, and the server is asked again before anything is sent.
+  const printerState = $derived.by(() => {
+    const reported = device?.state['/state'];
+
+    return typeof reported === 'string' ? reported : undefined;
+  });
+  const mayCopy = $derived(
+    device !== undefined &&
+      copyGuard({
+        connected: device.connected,
+        state: printerState,
+        firmware: installed,
+      }).ok,
+  );
   const loading = $derived(status === undefined && statusStore.loading);
 
   const facts = $derived.by((): KeyValueRow[] => {
@@ -136,6 +158,18 @@
     fault = undefined;
     note = undefined;
     try {
+      const guard = copyGuard((await api.seen()).get(deviceId));
+      if (!guard.ok) {
+        const [why, at] = guardReason(guard).split(':');
+        note = {
+          tone: 'warning',
+          text: t(`firmware-updates.run.skip.${why ?? 'busy'}`, {
+            state: at ?? '',
+          }),
+        };
+
+        return;
+      }
       const path = await api.transfer(deviceId, device.model, offer);
       onPrinter = { path, version: offer.version };
       note = {
@@ -298,6 +332,14 @@
                   >{t('firmware-updates.section.offline')}</AlertDescription
                 >
               </Alert>
+            {:else if !mayCopy}
+              <Alert variant="warning">
+                <AlertDescription
+                  >{t('firmware-updates.section.busy', {
+                    state: printerState ?? '–',
+                  })}</AlertDescription
+                >
+              </Alert>
             {:else if onPrinter && !mayFlash}
               <Alert variant="warning">
                 <AlertDescription
@@ -329,7 +371,7 @@
                   <Button
                     variant="link"
                     pending={busy === 'transfer'}
-                    disabled={busy !== undefined || !device.connected}
+                    disabled={busy !== undefined || !mayCopy}
                     onclick={() => (confirmTransfer = true)}
                     >{t('firmware-updates.section.reinstall', {
                       version: verdict.offer.version,
@@ -340,7 +382,7 @@
                     size="sm"
                     variant={onPrinter ? 'secondary' : 'default'}
                     pending={busy === 'transfer'}
-                    disabled={busy !== undefined || !device.connected}
+                    disabled={busy !== undefined || !mayCopy}
                     onclick={() => (confirmTransfer = true)}
                     >{t('firmware-updates.section.transfer', {
                       version: verdict.offer.version,

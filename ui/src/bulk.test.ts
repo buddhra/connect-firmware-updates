@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import {
   adopt,
+  copyGuard,
   flashGuard,
   follow,
   FOLLOW_MINUTES,
@@ -187,4 +188,22 @@ void test('taking over a run whose page was closed flashes nothing', () => {
     'closed',
   );
   assert.equal(copying.state, 'done');
+});
+
+void test('a file is copied only to a resting, connected printer', () => {
+  for (const state of ['IDLE', 'READY', 'FINISHED', 'STOPPED']) {
+    assert.deepEqual(copyGuard({ ...idle, state }), { ok: true });
+  }
+  for (const state of ['PRINTING', 'PAUSED', 'BUSY', 'ATTENTION', 'ERROR']) {
+    assert.deepEqual(copyGuard({ ...idle, state }), {
+      ok: false,
+      why: 'busy',
+      state,
+    });
+  }
+  assert.equal(copyGuard({ ...idle, connected: false }).ok, false);
+  assert.equal(copyGuard({ ...idle, state: undefined }).ok, false);
+  assert.equal(copyGuard(undefined).ok, false);
+  // A copy takes no flash permission.
+  assert.equal(copyGuard({ ...idle, verbs: [], capabilities: [] }).ok, true);
 });

@@ -27,9 +27,10 @@ export const FOLLOW_MINUTES = 15;
 export const SETTLE_MS = 90_000;
 
 /**
- * The only states a bulk run flashes from. A printer that is printing,
- * paused, busy, in an error or in any state not listed here is skipped: a
- * flash restarts the printer and cannot be undone.
+ * The only states a file is copied to a printer in, and a flash is sent in. A
+ * printer that is printing, paused, busy, in an error or in any state not
+ * listed here is skipped: a copy during a print has caused print defects, and
+ * a flash restarts the printer and cannot be undone.
  */
 export const RESTING_STATES: readonly string[] = [
   'IDLE',
@@ -84,6 +85,23 @@ export const flashGuard = (
     accepting.length > 0 &&
     !accepting.includes(seen.state)
   ) {
+    return { ok: false, why: 'busy', state: seen.state };
+  }
+
+  return { ok: true };
+};
+
+/**
+ * Whether a file may be copied to this printer now. A copy while a printer
+ * prints has caused print defects, so it is held to the same resting states
+ * as a flash. It asks for no flash permission: a copy takes operate alone.
+ */
+export const copyGuard = (seen: Seen | undefined): Guard => {
+  if (seen?.connected !== true) return { ok: false, why: 'offline' };
+  if (seen.state === undefined || seen.state === '') {
+    return { ok: false, why: 'unknown' };
+  }
+  if (!RESTING_STATES.includes(seen.state)) {
     return { ok: false, why: 'busy', state: seen.state };
   }
 

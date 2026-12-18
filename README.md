@@ -57,6 +57,8 @@ On the Firmware Updates page:
    its channel can be ticked. One run may mix models: each printer gets the image for its own.
 2. *Copy to selected* downloads each image once, checks it as described above, and copies it to
    up to 8 printers at a time. Each row shows waiting, copying, copied, or why the copy failed.
+   A printer that is printing, paused, busy or in an error is skipped: nothing is copied to a
+   printer during a print, because that can cause print defects.
 3. *Install on copied* asks once, with a list of every printer and the version going to it. It
    then starts the installation on every printer whose copy landed.
 4. Each printer is followed until it reconnects, and ends as *Updated*, *Same version (flash
@@ -126,8 +128,8 @@ as the Home Assistant add-on.
    curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
      https://connect.example.com/api/v1/modules -d '{
        "module": "github.com/buddhra/connect-firmware-updates",
-       "version": "0.2.4",
-       "from": "https://github.com/buddhra/connect-firmware-updates/releases/download/v0.2.4/firmware-updates_0.2.4.tar.gz",
+       "version": "0.2.5",
+       "from": "https://github.com/buddhra/connect-firmware-updates/releases/download/v0.2.5/firmware-updates_0.2.5.tar.gz",
        "sha256": "<the 64 hex digits>"
      }'
    ```
