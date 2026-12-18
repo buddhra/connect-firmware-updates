@@ -13,6 +13,7 @@ import {
 const row = (name: string, over: Partial<Sortable> = {}): Sortable => ({
   name,
   model: 'MK4S',
+  state: 'IDLE',
   installed: '8.0.3+17111',
   channel: 'Stable',
   newest: '8.0.3',
@@ -133,4 +134,23 @@ void test('a kept sort is read back, and nonsense is the default', () => {
     key: 'model',
     direction: 'ascending',
   });
+});
+
+void test('printer status puts free printers first and offline ones last', () => {
+  const rows = [
+    'OFFLINE',
+    'PRINTING',
+    'ERROR',
+    'IDLE',
+    'READY',
+    'FINISHED',
+  ].map((state) => row(state, { state }));
+  assert.deepEqual(
+    order(sortRows(rows, { key: 'state', direction: 'ascending' }, same)),
+    ['IDLE', 'FINISHED', 'READY', 'PRINTING', 'ERROR', 'OFFLINE'],
+  );
+  assert.equal(
+    order(sortRows(rows, { key: 'state', direction: 'descending' }, same))[0],
+    'OFFLINE',
+  );
 });

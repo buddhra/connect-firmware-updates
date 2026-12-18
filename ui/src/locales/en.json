@@ -79,7 +79,7 @@
   "firmware-updates.section.loading": "Reading the firmware releases",
   "firmware-updates.page.emptyNote": "A printer shows here once it is connected to this server.",
   "firmware-updates.section.newestValue": "{version} · {date}",
-  "firmware-updates.page.status": "Status",
+  "firmware-updates.page.status": "Update",
   "firmware-updates.section.busy": "The printer is busy ({state}). The firmware is copied and installed only while the printer is idle or has finished its print: a copy during a print can cause print defects.",
   "firmware-updates.bulk.selectIdle": "Select idle",
   "firmware-updates.bulk.queue": "Update when free ({count})",
@@ -103,5 +103,6 @@
   "firmware-updates.queue.rejected.current": "already on the newest version",
   "firmware-updates.confirmQueue.title": "Update {count} printers when each is next free?",
   "firmware-updates.confirmQueue.body": "Each printer below gets the firmware named beside it the next time it has finished a print or is idle, without this page open. Nothing is sent to a printer while it prints. A printer marked ready is left alone until its next print has ended. To do this the Firmware Updates extension is allowed to manage and flash these printers, and only these, until each update has ended. An update that has not started in 7 days is dropped.",
-  "firmware-updates.confirmQueue.confirm": "Queue {count}"
+  "firmware-updates.confirmQueue.confirm": "Queue {count}",
+  "firmware-updates.page.printerStatus": "Status"
 }

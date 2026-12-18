@@ -79,7 +79,7 @@
   "firmware-updates.section.loading": "Firmware-Releases werden gelesen",
   "firmware-updates.page.emptyNote": "Ein Drucker erscheint hier, sobald er mit diesem Server verbunden ist.",
   "firmware-updates.section.newestValue": "{version} · {date}",
-  "firmware-updates.page.status": "Status",
+  "firmware-updates.page.status": "Update",
   "firmware-updates.section.busy": "Der Drucker ist beschäftigt ({state}). Die Firmware wird nur kopiert und installiert, wenn der Drucker im Leerlauf ist oder seinen Druck beendet hat: Kopieren während eines Drucks kann Druckfehler verursachen.",
   "firmware-updates.bulk.selectIdle": "Freie auswählen",
   "firmware-updates.bulk.queue": "Aktualisieren, wenn frei ({count})",
@@ -103,5 +103,6 @@
   "firmware-updates.queue.rejected.current": "bereits auf der neuesten Version",
   "firmware-updates.confirmQueue.title": "{count} Drucker aktualisieren, sobald jeder frei ist?",
   "firmware-updates.confirmQueue.body": "Jeder Drucker unten bekommt die daneben genannte Firmware, sobald er einen Druck beendet hat oder im Leerlauf ist, ohne dass diese Seite geöffnet ist. Während eines Drucks wird nichts an einen Drucker gesendet. Ein als bereit markierter Drucker bleibt unberührt, bis sein nächster Druck beendet ist. Dafür darf die Erweiterung Firmware-Updates diese Drucker, und nur diese, verwalten und flashen, bis jedes Update beendet ist. Ein Update, das nach 7 Tagen nicht begonnen hat, wird verworfen.",
-  "firmware-updates.confirmQueue.confirm": "{count} einreihen"
+  "firmware-updates.confirmQueue.confirm": "{count} einreihen",
+  "firmware-updates.page.printerStatus": "Status"
 }
