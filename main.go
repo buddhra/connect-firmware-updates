@@ -47,7 +47,7 @@ import (
 
 const (
 	name    = "firmware-updates"
-	release = extension.Version("0.3.1")
+	release = extension.Version("0.3.2")
 )
 
 // Settings is the module's configuration. Every key and its default is in

@@ -45,7 +45,7 @@
   "firmware-updates.bulk.copy": "Copy to selected ({count})",
   "firmware-updates.bulk.install": "Install on copied ({count})",
   "firmware-updates.bulk.discard": "End without installing",
-  "firmware-updates.run.column": "This run",
+  "firmware-updates.run.column": "Progress",
   "firmware-updates.run.state.copying": "Copying the firmware to the printers. Keep this page open.",
   "firmware-updates.run.state.copied": "The firmware is on the printers. Nothing is installed yet.",
   "firmware-updates.run.state.installing": "Starting the installation. Keep this page open.",

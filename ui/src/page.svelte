@@ -368,6 +368,20 @@
     new Map((run?.items ?? []).map((item) => [item.device, item])),
   );
   const counts = $derived(tally(run?.items ?? []));
+  // What the last column says about a printer comes from two places: the
+  // newest manual run, and the queue. A queued update that is at work always
+  // shows, whatever an earlier run did with that printer. One that has ended
+  // shows when it is newer than the run.
+  const queueShown = (deviceId: string): QueueEntry | undefined => {
+    const entry = byQueue.get(deviceId);
+    if (entry === undefined) return undefined;
+    if (QUEUE_AT_WORK.includes(entry.phase)) return entry;
+    if (run === undefined || !byDevice.has(deviceId)) return entry;
+
+    return Date.parse(entry.queued_at) > Date.parse(run.started)
+      ? entry
+      : undefined;
+  };
   const sorted = $derived(
     sortRows(rows, sort, ({ device, firmware, state, v }) => ({
       name: device.name !== '' ? device.name : device.id,
@@ -377,7 +391,7 @@
       channel: `${v.channel}${v.chosen ? '' : ' default'}`,
       newest: v.offer?.version,
       status: v.kind,
-      phase: byDevice.get(device.id)?.phase ?? byQueue.get(device.id)?.phase,
+      phase: queueShown(device.id)?.phase ?? byDevice.get(device.id)?.phase,
     })),
   );
   const copied = $derived(
@@ -1010,8 +1024,8 @@
                   {/if}
                 </TableCell>
                 <TableCell>
-                  {@const entry = byQueue.get(device.id)}
-                  {#if item !== undefined}
+                  {@const entry = queueShown(device.id)}
+                  {#if item !== undefined && entry === undefined}
                     <Badge variant={phaseVariant(item.phase)}
                       >{phaseText(item)}</Badge
                     >
