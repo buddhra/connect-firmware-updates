@@ -6,9 +6,13 @@ import type { operations } from "./module-api.js";
 
 /** Every operation the document declares, keyed by its operationId. */
 export const operationTable = {
+  "cancel-queued-firmware": { id: "cancel-queued-firmware", method: "DELETE", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue/{device}", response: "json", anonymous: false },
+  "queue-firmware": { id: "queue-firmware", method: "POST", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue", body: "application/json", response: "json", anonymous: false },
+  "read-firmware-queue": { id: "read-firmware-queue", method: "GET", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue", response: "json", anonymous: false },
   "read-firmware-run": { id: "read-firmware-run", method: "GET", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/run", response: "json", anonymous: false },
   "read-firmware-status": { id: "read-firmware-status", method: "GET", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/status", response: "json", anonymous: false },
   "refresh-firmware-releases": { id: "refresh-firmware-releases", method: "POST", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/refresh", response: "json", anonymous: false },
+  "release-queued-firmware": { id: "release-queued-firmware", method: "POST", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue/{device}/released", response: "json", anonymous: false },
   "set-firmware-channel": { id: "set-firmware-channel", method: "PUT", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/devices/{id}/channel", body: "application/json", response: "json", anonymous: false },
   "stage-firmware": { id: "stage-firmware", method: "POST", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/stage", body: "application/json", response: "json", anonymous: false },
   "write-firmware-run": { id: "write-firmware-run", method: "PUT", path: "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/run", body: "application/json", response: "json", anonymous: false },
@@ -16,6 +20,40 @@ export const operationTable = {
 
 /** The routes of module com.github.aux.buddhra.connect-firmware-updates, one method per operation, bound to one transport. */
 export interface Operations {
+  /**
+   * DELETE /api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue/{device}
+   *
+   * Cancel or forget a queued update
+   */
+  cancelQueuedFirmware(
+    request: {
+      path: operations["cancel-queued-firmware"]["parameters"]["path"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["cancel-queued-firmware"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * POST /api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue
+   *
+   * Queue printers for an update
+   */
+  queueFirmware(
+    request: {
+      body: NonNullable<operations["queue-firmware"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["queue-firmware"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * GET /api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue
+   *
+   * The queued updates
+   */
+  readFirmwareQueue(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["read-firmware-queue"]["responses"][200]["content"]["application/json"]>;
+
   /**
    * GET /api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/run
    *
@@ -47,6 +85,18 @@ export interface Operations {
     request?: Record<string, never>,
     signal?: AbortSignal,
   ): Promise<operations["refresh-firmware-releases"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * POST /api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue/{device}/released
+   *
+   * Record that the flash grant was withdrawn
+   */
+  releaseQueuedFirmware(
+    request: {
+      path: operations["release-queued-firmware"]["parameters"]["path"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["release-queued-firmware"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * PUT /api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/devices/{id}/channel
@@ -89,9 +139,13 @@ export interface Operations {
 /** bindOperations closes every operation over the transport that sends it. */
 export function bindOperations(transport: Transport): Operations {
   return {
+    cancelQueuedFirmware: (request, signal) => transport.call(operationTable["cancel-queued-firmware"], request, signal),
+    queueFirmware: (request, signal) => transport.call(operationTable["queue-firmware"], request, signal),
+    readFirmwareQueue: (request = {}, signal) => transport.call(operationTable["read-firmware-queue"], request, signal),
     readFirmwareRun: (request = {}, signal) => transport.call(operationTable["read-firmware-run"], request, signal),
     readFirmwareStatus: (request = {}, signal) => transport.call(operationTable["read-firmware-status"], request, signal),
     refreshFirmwareReleases: (request = {}, signal) => transport.call(operationTable["refresh-firmware-releases"], request, signal),
+    releaseQueuedFirmware: (request, signal) => transport.call(operationTable["release-queued-firmware"], request, signal),
     setFirmwareChannel: (request, signal) => transport.call(operationTable["set-firmware-channel"], request, signal),
     stageFirmware: (request, signal) => transport.call(operationTable["stage-firmware"], request, signal),
     writeFirmwareRun: (request, signal) => transport.call(operationTable["write-firmware-run"], request, signal),

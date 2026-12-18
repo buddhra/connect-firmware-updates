@@ -3,6 +3,32 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.3.0 - 2026-12-17
+
+Needs Prusa Connect 0.1.0-beta.2 or newer. Installing it asks for more than before, because the
+queue works as the extension itself: see "What it asks for" in the README.
+
+### Added
+
+- *Update when free* on the Firmware Updates page. Tick printers, whatever they are doing, and
+  confirm once. Each one is then updated by the server the next time it has finished a print or
+  is idle, without the page open. Nothing is sent to a printer while it prints: the firmware is
+  copied and installed back to back once the printer is free. Each row shows where its update
+  stands, and a queued update can be cancelled until it starts.
+- A queued printer that is marked ready is left alone until its next print has ended, since a
+  job may be sent to it at any moment.
+- A queued update is dropped when the printer was not free in 7 days, when a newer firmware came
+  out in the meantime, and after three failed attempts. A printer that was updated another way
+  in the meantime counts as updated.
+- *Select idle* ticks the out-of-date printers that can be updated right now: connected, and
+  idle, ready, finished or stopped.
+
+### Changed
+
+- Updating a printer that is marked ready now first tells it that it is not ready, so no job
+  starts while the firmware is copied and installed. It stays not ready afterwards; mark it
+  ready again once you have looked at it.
+
 ## 0.2.5 - 2026-12-17
 
 ### Fixed

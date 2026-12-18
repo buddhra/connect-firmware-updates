@@ -5,7 +5,7 @@
 # in go.mod.
 name: firmware-updates
 kind: sink
-version: 0.2.5
+version: 0.3.0
 license: MIT
 title: Firmware Updates
 summary: Checks GitHub for new Prusa Buddy firmware for every printer, on the stable or the beta channel you choose per printer. It installs only when you press the button and confirm, on one printer or on many at once.
@@ -22,7 +22,13 @@ platforms:
   - windows_arm64
 
 require:
-  core: ">=0.1.0-beta.1"
+  core: ">=0.1.0-beta.2"
+  # What the queue calls as the module itself.
+  core-device.get: "*"
+  core-device.send: "*"
+  core-device.command: "*"
+  core-bus.subscribe: "*"
+  core-access.check: "*"
 
 # Every setting this module reads. An operator edits them under
 # Settings, Extensions, Firmware Updates, on the Settings tab.
@@ -50,8 +56,8 @@ options:
 
 needs:
   memory_mib: 64
-  # Keeps the release list, the channel chosen for each printer and the
-  # record of the newest bulk run.
+  # Keeps the release list, the channel chosen for each printer, the record
+  # of the newest bulk run and the queue of updates waiting for a printer.
   data: true
 
 # A firmware image is written into a storage of this server, so it can be
@@ -59,6 +65,18 @@ needs:
 # by the browser half as the person who pressed the button.
 permissions:
   - write_storage
+  # The queue, which updates a printer the next time it is free, works as the
+  # module itself. It reads the printers and the event stream (observe),
+  # reads the staged image back to send it (read_storage), copies it to the
+  # printer (operate) and starts the installation (configure). An install
+  # grants only the first two. The other two, and the flash itself, reach a
+  # printer only after its owner queued it and confirmed: the page then
+  # writes the manager role and core.command.flash for this module on that
+  # one printer, and withdraws both when the update has ended.
+  - observe
+  - read_storage
+  - operate
+  - configure
 
 # Every connection the process makes outside Prusa Connect.
 egress:

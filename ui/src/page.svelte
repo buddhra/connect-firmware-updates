@@ -24,7 +24,7 @@
     PageHeader,
   } from '@prusa/connect-ui/primitives';
 
-  import type { Staged } from './api';
+  import type { QueueEntry, Staged } from './api';
   import {
     adopt,
     COPIES_AT_ONCE,
@@ -101,6 +101,17 @@
     }),
   );
 
+  // The queued updates, read from the module. A printer whose queued update is
+  // at work belongs to the queue: it cannot be ticked for anything else, so
+  // nothing is copied to it or flashed on it twice.
+  let queued = $state<QueueEntry[]>([]);
+  const QUEUE_AT_WORK = ['queued', 'copying', 'copied', 'flash_sent'];
+  const byQueue = $derived(
+    new Map(queued.map((entry) => [entry.device, entry])),
+  );
+  const inQueue = (deviceId: string): boolean =>
+    QUEUE_AT_WORK.includes(byQueue.get(deviceId)?.phase ?? '');
+
   // ─── Choosing printers ────────────────────────────────────────────────────
   // Only a printer whose installed firmware is older than the newest of its
   // channel can be chosen, so a run never installs an older or an equal one.
@@ -119,7 +130,12 @@
     sort.key === key ? sort.direction : undefined;
 
   const outOfDate = $derived(
-    rows.filter((row) => row.v.kind === 'update' && row.v.offer !== undefined),
+    rows.filter(
+      (row) =>
+        row.v.kind === 'update' &&
+        row.v.offer !== undefined &&
+        !inQueue(row.device.id),
+    ),
   );
   const models = $derived(
     [...new Set(outOfDate.map((row) => row.device.model))].sort(),
@@ -138,6 +154,161 @@
   const picked = $derived(
     outOfDate.filter((row) => selected.includes(row.device.id)),
   );
+
+  /** The state the fleet's record holds for a printer. */
+  const stateOf = (device: (typeof devices)[number]): string | undefined => {
+    const reported = device.state['/state'];
+
+    return typeof reported === 'string' ? reported : undefined;
+  };
+
+  // The out-of-date printers that can be updated right now: connected and at
+  // rest. Every one is asked again, by the server's own reading, before
+  // anything is sent to it.
+  const selectIdle = () => {
+    selected = outOfDate
+      .filter((row) => modelFilter === ALL || row.device.model === modelFilter)
+      .filter(
+        (row) =>
+          copyGuard({
+            connected: row.device.connected,
+            state: stateOf(row.device),
+            firmware: row.firmware,
+          }).ok,
+      )
+      .map((row) => row.device.id);
+  };
+
+  // ─── The queue ────────────────────────────────────────────────────────────
+  // A queued printer is updated by the module itself the next time it has
+  // finished a print or is idle, with no page open. Nothing is sent to it
+  // before that. Queueing writes, as this person, what lets the module do so
+  // on that one printer, and it is taken back when the update has ended.
+  let queueSubject = $state('');
+  let queueProblem = $state<string | undefined>(undefined);
+  let queueing = $state(false);
+  let confirmQueue = $state(false);
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- which grants this page already tried to take back, never drawn
+  const releasing = new Set<string>();
+
+  const waiting = $derived(
+    queued.filter((entry) => QUEUE_AT_WORK.includes(entry.phase)),
+  );
+  // A printer whose queued update is at work is not picked for another.
+  const queueable = $derived(picked);
+
+  const takeQueue = (answer: { entries: QueueEntry[]; subject: string }) => {
+    queued = answer.entries;
+    queueSubject = answer.subject;
+    const atWork = answer.entries
+      .filter((entry) => QUEUE_AT_WORK.includes(entry.phase))
+      .map((entry) => entry.device);
+    selected = selected.filter((id) => !atWork.includes(id));
+    // An update that has ended no longer needs its grants. Taking them back
+    // is tried once for each by every page; a person who may not is refused
+    // by the server and the next administrator's page does it.
+    for (const entry of answer.entries) {
+      if (
+        QUEUE_AT_WORK.includes(entry.phase) ||
+        entry.grant_released ||
+        releasing.has(entry.device)
+      ) {
+        continue;
+      }
+      releasing.add(entry.device);
+      void api
+        .revokeQueue(entry.device, answer.subject)
+        .then(readQueue)
+        .catch(() => undefined);
+    }
+  };
+
+  const readQueue = async () => {
+    try {
+      takeQueue(await api.queue());
+    } catch (err) {
+      queueProblem = said(err);
+    }
+  };
+
+  const queueSelected = async () => {
+    if (queueing || queueable.length === 0) return;
+    queueing = true;
+    queueProblem = undefined;
+    const refused: string[] = [];
+    const granted: string[] = [];
+    try {
+      const subject = queueSubject || (await api.queue()).subject;
+      await pool(queueable, COPIES_AT_ONCE, async (row) => {
+        const name = row.device.name !== '' ? row.device.name : row.device.id;
+        try {
+          await api.grantQueue(row.device.id, subject);
+          granted.push(row.device.id);
+        } catch (err) {
+          refused.push(`${name}: ${said(err)}`);
+        }
+      });
+      if (granted.length > 0) {
+        const answer = await api.enqueue(granted);
+        takeQueue(answer);
+        for (const rejection of answer.rejected) {
+          const row = rows.find((one) => one.device.id === rejection.device);
+          refused.push(
+            `${row?.device.name ?? rejection.device}: ${t(
+              `firmware-updates.queue.rejected.${rejection.reason}`,
+            )}`,
+          );
+          // Nothing was queued, so what was just written is taken back.
+          void api
+            .revokeQueue(rejection.device, subject)
+            .catch(() => undefined);
+        }
+      }
+      selected = [];
+    } catch (err) {
+      refused.push(said(err));
+    } finally {
+      queueing = false;
+    }
+    if (refused.length > 0) queueProblem = refused.join(' · ');
+  };
+
+  const dequeue = async (deviceId: string) => {
+    queueProblem = undefined;
+    try {
+      takeQueue(await api.dequeue(deviceId));
+    } catch (err) {
+      queueProblem = said(err);
+    }
+  };
+
+  const queueText = (entry: QueueEntry): string =>
+    t(`firmware-updates.queue.phase.${entry.phase}`, {
+      version: entry.version,
+      reason: entry.reason ?? '',
+      minutes: String(FOLLOW_MINUTES),
+    });
+
+  const queueVariant = (
+    phase: QueueEntry['phase'],
+  ): 'outline' | 'info' | 'success' | 'warning' | 'destructive' => {
+    switch (phase) {
+      case 'updated':
+        return 'success';
+      case 'queued':
+      case 'copying':
+      case 'copied':
+      case 'flash_sent':
+        return 'info';
+      case 'cancelled':
+      case 'superseded':
+        return 'outline';
+      case 'expired':
+        return 'warning';
+      default:
+        return 'destructive';
+    }
+  };
 
   // ─── The run ──────────────────────────────────────────────────────────────
   // This page drives a run: it copies and it sends every flash, as the person
@@ -175,7 +346,7 @@
       channel: `${v.channel}${v.chosen ? '' : ' default'}`,
       newest: v.offer?.version,
       status: v.kind,
-      phase: byDevice.get(device.id)?.phase,
+      phase: byDevice.get(device.id)?.phase ?? byQueue.get(device.id)?.phase,
     })),
   );
   const copied = $derived(
@@ -277,6 +448,12 @@
           void save();
 
           return;
+        }
+        // A printer marked ready is waiting for a job. It is told it is not,
+        // so none starts while the firmware is copied and installed, and it
+        // stays that way: a person marks it ready again.
+        if ((await seenNow()).get(item.device)?.state === 'READY') {
+          await api.cancelReady(item.device);
         }
         item.phase = 'copying';
         void save();
@@ -434,12 +611,14 @@
   let beat: ReturnType<typeof setInterval> | undefined;
   onMount(() => {
     void readRun();
+    void readQueue();
     // While this page drives, the record is written every ten seconds, which
     // is how the module knows the page is still open. While another page
     // drives, the record is read to show its progress.
     beat = setInterval(() => {
       if (driving && run !== undefined && run.state !== 'done') void save();
       else if (elsewhere) void readRun();
+      if (waiting.length > 0) void readQueue();
     }, 10_000);
   });
   onDestroy(() => {
@@ -559,6 +738,24 @@
               </AlertDescription>
             </Alert>
           {/if}
+          {#if waiting.length > 0}
+            <Alert variant="info">
+              <AlertDescription
+                >{t('firmware-updates.queue.summary', {
+                  count: String(waiting.length),
+                })}</AlertDescription
+              >
+            </Alert>
+          {/if}
+          {#if queueProblem !== undefined}
+            <Alert variant="destructive">
+              <AlertDescription
+                >{t('firmware-updates.section.failed', {
+                  reason: queueProblem,
+                })}</AlertDescription
+              >
+            </Alert>
+          {/if}
           {#if runProblem !== undefined}
             <Alert variant="destructive">
               <AlertDescription
@@ -595,6 +792,13 @@
                 onclick={selectOutOfDate}
                 >{t('firmware-updates.bulk.selectOutOfDate')}</Button
               >
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={outOfDate.length === 0}
+                onclick={selectIdle}
+                >{t('firmware-updates.bulk.selectIdle')}</Button
+              >
               {#if selected.length > 0}
                 <Button
                   size="sm"
@@ -609,6 +813,16 @@
                 onclick={() => void startCopy()}
                 >{t('firmware-updates.bulk.copy', {
                   count: String(picked.length),
+                })}</Button
+              >
+              <Button
+                size="sm"
+                variant="secondary"
+                pending={queueing}
+                disabled={queueing || queueable.length === 0}
+                onclick={() => (confirmQueue = true)}
+                >{t('firmware-updates.bulk.queue', {
+                  count: String(queueable.length),
                 })}</Button
               >
             {:else if driving && run?.state === 'copied'}
@@ -705,7 +919,8 @@
                     checked={selected.includes(device.id)}
                     disabled={locked ||
                       v.kind !== 'update' ||
-                      v.offer === undefined}
+                      v.offer === undefined ||
+                      inQueue(device.id)}
                     onCheckedChange={(checked: boolean) => {
                       selected = checked
                         ? [
@@ -751,10 +966,26 @@
                   {/if}
                 </TableCell>
                 <TableCell>
+                  {@const entry = byQueue.get(device.id)}
                   {#if item !== undefined}
                     <Badge variant={phaseVariant(item.phase)}
                       >{phaseText(item)}</Badge
                     >
+                  {:else if entry !== undefined}
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Badge variant={queueVariant(entry.phase)}
+                        >{queueText(entry)}</Badge
+                      >
+                      {#if entry.phase !== 'copying' && entry.phase !== 'flash_sent'}
+                        <Button
+                          variant="link"
+                          onclick={() => void dequeue(device.id)}
+                          >{QUEUE_AT_WORK.includes(entry.phase)
+                            ? t('firmware-updates.queue.cancel')
+                            : t('firmware-updates.queue.dismiss')}</Button
+                        >
+                      {/if}
+                    </div>
                   {/if}
                 </TableCell>
               </TableRow>
@@ -765,6 +996,34 @@
     </CardContent>
   </Card>
   <p class="text-xs text-muted-foreground">{t('firmware-updates.page.how')}</p>
+
+  <ConfirmDialog
+    bind:open={confirmQueue}
+    title={t('firmware-updates.confirmQueue.title', {
+      count: String(queueable.length),
+    })}
+    description={t('firmware-updates.confirmQueue.body')}
+    confirmLabel={t('firmware-updates.confirmQueue.confirm', {
+      count: String(queueable.length),
+    })}
+    onConfirm={() => {
+      confirmQueue = false;
+      void queueSelected();
+    }}
+  >
+    <ul class="grid max-h-64 grid-cols-1 gap-1 overflow-y-auto text-sm">
+      {#each queueable as row (row.device.id)}
+        <li>
+          {t('firmware-updates.confirmBulk.line', {
+            name: row.device.name !== '' ? row.device.name : row.device.id,
+            model: row.device.model,
+            from: row.firmware !== '' ? row.firmware : '–',
+            version: row.v.offer?.version ?? '',
+          })}
+        </li>
+      {/each}
+    </ul>
+  </ConfirmDialog>
 
   <ConfirmDialog
     bind:open={confirmInstall}
