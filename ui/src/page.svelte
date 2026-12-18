@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
 
+  import {
+    PRINTER_STATE_LABEL_KEY,
+    type PrinterState,
+    printerStateOf,
+  } from '@prusa/connect-ui/domain';
   import { formatDateTime } from '@prusa/connect-ui/i18n';
   import {
     Alert,
@@ -23,6 +28,7 @@
     ToggleGroupItem,
     PageHeader,
   } from '@prusa/connect-ui/primitives';
+  import { stateBadgeVariant } from '@prusa/connect-ui/shell';
 
   import type { QueueEntry, Staged } from './api';
   import {
@@ -89,6 +95,16 @@
   // following a run. The fleet's record is not read again after a restart, so
   // a printer that was just flashed shows its version from here.
   let fresh = $state<Record<string, string>>({});
+  // What a printer is doing now, as the printers listing reads it: the
+  // state it last reported, and offline when it is not connected. The fleet
+  // follows the server's event stream, so this moves as the printer does.
+  const printerState = (device: (typeof devices)[number]): PrinterState => {
+    if (!device.connected) return 'OFFLINE';
+    const reported = device.state['/state'];
+
+    return printerStateOf(typeof reported === 'string' ? reported : 'UNKNOWN');
+  };
+
   const rows = $derived(
     devices.map((device) => {
       const firmware = fresh[device.id] ?? device.firmware;
@@ -96,6 +112,7 @@
       return {
         device,
         firmware,
+        state: printerState(device),
         v: verdictFor(status, device.id, device.model, firmware),
       };
     }),
@@ -196,6 +213,19 @@
   );
   // A printer whose queued update is at work is not picked for another.
   const queueable = $derived(picked);
+  // Which of the two buttons is the one to press. A copy now skips a printer
+  // that is busy, so as soon as one ticked printer is not at rest, updating
+  // when free is what does the whole selection.
+  const queueFirst = $derived(
+    picked.some(
+      (row) =>
+        !copyGuard({
+          connected: row.device.connected,
+          state: row.state,
+          firmware: row.firmware,
+        }).ok,
+    ),
+  );
 
   const takeQueue = (answer: { entries: QueueEntry[]; subject: string }) => {
     queued = answer.entries;
@@ -339,9 +369,10 @@
   );
   const counts = $derived(tally(run?.items ?? []));
   const sorted = $derived(
-    sortRows(rows, sort, ({ device, firmware, v }) => ({
+    sortRows(rows, sort, ({ device, firmware, state, v }) => ({
       name: device.name !== '' ? device.name : device.id,
       model: device.model,
+      state,
       installed: firmware,
       channel: `${v.channel}${v.chosen ? '' : ' default'}`,
       newest: v.offer?.version,
@@ -809,6 +840,7 @@
               {/if}
               <Button
                 size="sm"
+                variant={queueFirst ? 'secondary' : 'default'}
                 disabled={picked.length === 0}
                 onclick={() => void startCopy()}
                 >{t('firmware-updates.bulk.copy', {
@@ -817,7 +849,7 @@
               >
               <Button
                 size="sm"
-                variant="secondary"
+                variant={queueFirst ? 'default' : 'secondary'}
                 pending={queueing}
                 disabled={queueing || queueable.length === 0}
                 onclick={() => (confirmQueue = true)}
@@ -872,6 +904,13 @@
                 }}
               />
               <SortableTableHead
+                label={t('firmware-updates.page.printerStatus')}
+                direction={directionOf('state')}
+                onSort={() => {
+                  sortBy('state');
+                }}
+              />
+              <SortableTableHead
                 label={t('firmware-updates.section.installed')}
                 direction={directionOf('installed')}
                 onSort={() => {
@@ -909,7 +948,7 @@
             </TableRow>
           </TableHeader>
           <TableBody>
-            {#each sorted as { device, firmware, v } (device.id)}
+            {#each sorted as { device, firmware, state, v } (device.id)}
               {@const item = byDevice.get(device.id)}
               {@const name = device.name !== '' ? device.name : device.id}
               <TableRow>
@@ -943,6 +982,11 @@
                   </Button>
                 </TableCell>
                 <TableCell>{device.model}</TableCell>
+                <TableCell>
+                  <Badge variant={stateBadgeVariant(state)}
+                    >{t(PRINTER_STATE_LABEL_KEY[state])}</Badge
+                  >
+                </TableCell>
                 <TableCell>{firmware !== '' ? firmware : '–'}</TableCell>
                 <TableCell>
                   {t(`firmware-updates.channel.${v.channel}`)}{v.chosen

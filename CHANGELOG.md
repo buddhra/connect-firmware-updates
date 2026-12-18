@@ -3,6 +3,21 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.3.1 - 2026-12-18
+
+### Added
+
+- A *Status* column on the Firmware Updates page shows what each printer is doing now: idle,
+  ready, printing, paused, finished, needing attention, in an error or offline. It uses the same
+  words and colours as the printers listing and follows the printer as it changes. Sorting by it
+  puts the printers that can be updated now first.
+
+### Changed
+
+- The column with the *Update available* and *Up to date* badges is now headed *Update*.
+- The highlighted button follows what is ticked. With a busy printer among them it is *Update when
+  free*, which handles every ticked printer; with only printers at rest it is *Copy to selected*.
+
 ## 0.3.0 - 2026-12-17
 
 Needs Prusa Connect 0.1.0-beta.2 or newer. Installing it asks for more than before, because the

@@ -6,6 +6,7 @@ import { compareVersions } from './version.ts';
 export const SORT_KEYS = [
   'printer',
   'model',
+  'state',
   'installed',
   'channel',
   'newest',
@@ -25,6 +26,8 @@ export const DEFAULT_SORT: Sort = { key: 'printer', direction: 'ascending' };
 export interface Sortable {
   name: string;
   model: string;
+  /** What the printer is doing now, as the page shows it. */
+  state: string;
   installed: string;
   channel: string;
   /** The newest version on the row's channel, when there is one. */
@@ -38,6 +41,22 @@ export interface Sortable {
 // Ascending puts what needs a person first: a printer with an update before
 // one that is current, and a failed printer of a run before an updated one.
 const STATUS_ORDER = ['update', 'unknown', 'current', 'unsupported'];
+// Ascending puts the printers that can be updated now first, then the ones at
+// work, then the ones that need a person. A state outside the list is last.
+const STATE_ORDER = [
+  'IDLE',
+  'FINISHED',
+  'STOPPED',
+  'READY',
+  'PRINTING',
+  'PAUSED',
+  'BUSY',
+  'MANIPULATING',
+  'ATTENTION',
+  'ERROR',
+  'OFFLINE',
+  'UNKNOWN',
+];
 const PHASE_ORDER = [
   'copy_failed',
   'flash_failed',
@@ -108,6 +127,8 @@ const byKey = (
       return texts(a.name, b.name);
     case 'model':
       return texts(a.model, b.model);
+    case 'state':
+      return numbers(rank(STATE_ORDER, a.state), rank(STATE_ORDER, b.state));
     case 'installed':
       return versions(a.installed, b.installed);
     case 'channel':
