@@ -169,6 +169,112 @@
           }
         }
       }
+    },
+    "/queue": {
+      "get": {
+        "operationId": "read-firmware-queue",
+        "summary": "The queued updates",
+        "description": "Every printer waiting for its update, or through it, and the principal of this module that the flash grant of a queued printer names. The host takes view_resource on the module's instance before this is called.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueAnswer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "queue-firmware",
+        "summary": "Queue printers for an update",
+        "description": "Queues printers to be updated the next time each has finished a print or is idle. Nothing is sent to a printer before that. The caller must reach each printer and hold configure on it; a printer that is unknown, forbidden, has no firmware on its channel or is already current is answered under rejected. The queue installs only on a printer whose owner granted this module core.command.flash, which the page writes when a person confirms. The host takes operate_resource.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/queue/{device}": {
+      "delete": {
+        "operationId": "cancel-queued-firmware",
+        "summary": "Cancel or forget a queued update",
+        "description": "Cancels an update that has not begun copying or installing, and forgets one that has ended. An update that is copying or installing is refused with QUEUE_BUSY. The host takes operate_resource.",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "required": true,
+            "description": "The device id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/queue/{device}/released": {
+      "post": {
+        "operationId": "release-queued-firmware",
+        "summary": "Record that the flash grant was withdrawn",
+        "description": "Records that a page withdrew the grants an ended update was queued with, so the next page does not try again. The host takes operate_resource.",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "required": true,
+            "description": "The device id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -527,6 +633,162 @@
         "required": [
           "run",
           "active"
+        ]
+      },
+      "QueueEntry": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "copying",
+              "copied",
+              "flash_sent",
+              "updated",
+              "same_version",
+              "no_return",
+              "failed",
+              "cancelled",
+              "expired",
+              "superseded"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "retry_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "transfer_id": {
+            "type": "string"
+          },
+          "copy_started": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "path": {
+            "type": "string"
+          },
+          "flashed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "went_away": {
+            "type": "boolean"
+          },
+          "back_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grant_released": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "model",
+          "from",
+          "version",
+          "tag",
+          "channel",
+          "phase",
+          "by",
+          "queued_at",
+          "updated",
+          "attempts",
+          "grant_released"
+        ]
+      },
+      "QueueRejection": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "reason"
+        ]
+      },
+      "QueueRequest": {
+        "type": "object",
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "devices"
+        ]
+      },
+      "QueueAnswer": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueEntry"
+            }
+          },
+          "subject": {
+            "type": "string"
+          },
+          "rejected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueRejection"
+            }
+          }
+        },
+        "required": [
+          "entries",
+          "subject",
+          "rejected"
         ]
       }
     }

@@ -13,6 +13,11 @@ export type Offer = components['schemas']['Offer'];
 export type Status = components['schemas']['Status'];
 export type Staged = components['schemas']['Staged'];
 export type RunAnswer = components['schemas']['RunAnswer'];
+export type QueueAnswer = components['schemas']['QueueAnswer'];
+export type QueueEntry = components['schemas']['QueueEntry'];
+
+/** The role that carries operate and configure on one printer. */
+const QUEUE_ROLE = 'manager';
 export type Channel = 'stable' | 'beta';
 
 /** The path a printer's record keeps its state under. */
@@ -45,6 +50,22 @@ export interface Api {
   run(): Promise<RunAnswer>;
   /** Records a bulk run. Rejects while another page drives a different one. */
   saveRun(run: { id: string; state: RunState; items: RunItem[] }): Promise<Run>;
+  /** Tells a printer it is no longer ready for a job, so none starts during an update. */
+  cancelReady(deviceId: string): Promise<void>;
+  /** The printers queued for an update when they are next free. */
+  queue(): Promise<QueueAnswer>;
+  /** Queues printers. The answer names the ones that were not taken, and why. */
+  enqueue(devices: readonly string[]): Promise<QueueAnswer>;
+  /** Cancels a queued update that has not begun, or forgets one that has ended. */
+  dequeue(deviceId: string): Promise<QueueAnswer>;
+  /**
+   * Lets this module update one printer by itself: the manager role and the
+   * flash, on that printer alone, written as the person. Only the printer's
+   * owner or an administrator can.
+   */
+  grantQueue(deviceId: string, subject: string): Promise<void>;
+  /** Takes both back, and tells the module so. */
+  revokeQueue(deviceId: string, subject: string): Promise<void>;
 }
 
 export const apiOn = (host: ModuleHost): Api => {
@@ -147,6 +168,76 @@ export const apiOn = (host: ModuleHost): Api => {
     send,
     transfer: async (deviceId, model, offer) =>
       send(deviceId, await stage(model, offer.tag)),
+    cancelReady: async (deviceId) => {
+      await host.client.sendDeviceCommand(
+        {
+          path: { device_id: deviceId },
+          body: { verb: 'core.command.cancel_printer_ready', args: {} },
+        },
+        until(),
+      );
+    },
+    queue: () => routes.readFirmwareQueue({}, until()),
+    enqueue: (devices) =>
+      routes.queueFirmware({ body: { devices: [...devices] } }, until()),
+    dequeue: (deviceId) =>
+      routes.cancelQueuedFirmware({ path: { device: deviceId } }, until()),
+    grantQueue: async (deviceId, subject) => {
+      await host.client.writeGrant(
+        {
+          path: { object_type: 'device', object_id: deviceId },
+          body: { relation: QUEUE_ROLE, subject },
+        },
+        until(),
+      );
+      await host.client.writeDeviceVerbGrant(
+        {
+          path: { object_id: deviceId },
+          body: { subject, verb: FLASH_VERB },
+        },
+        until(),
+      );
+    },
+    revokeQueue: async (deviceId, subject) => {
+      // Each grant is taken back on its own: one that is already gone must
+      // not keep the other. A person who may not administer the printer is
+      // refused, and then the module is not told the grants are gone.
+      const refused = (err: unknown): boolean => {
+        const status = (err as { status?: unknown } | null)?.status;
+
+        return status === 401 || status === 403;
+      };
+      // Counted, not flagged: both calls write it from a callback.
+      const denied: unknown[] = [];
+      await host.client
+        .withdrawDeviceVerbGrant(
+          {
+            path: { object_id: deviceId },
+            query: { verb: FLASH_VERB, subject },
+          },
+          until(),
+        )
+        .catch((err: unknown) => {
+          if (refused(err)) denied.push(err);
+        });
+      await host.client
+        .withdrawGrant(
+          {
+            path: { object_type: 'device', object_id: deviceId },
+            query: { relation: QUEUE_ROLE, subject },
+          },
+          until(),
+        )
+        .catch((err: unknown) => {
+          if (refused(err)) denied.push(err);
+        });
+      if (denied.length > 0)
+        throw new Error('not allowed to withdraw the grants');
+      await routes.releaseQueuedFirmware(
+        { path: { device: deviceId } },
+        until(),
+      );
+    },
     flash: async (deviceId, path) => {
       await host.client.sendDeviceCommand(
         {

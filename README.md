@@ -74,13 +74,48 @@ is closed nothing more is installed. An installation a printer had already start
 itself. One run happens at a time, and the server keeps the result for each printer, so the
 page shows the last run, and says if it was cut short, when you open it again.
 
-Nothing here installs firmware unattended, installs an older version, or changes a channel.
+Nothing here installs an older version or changes a channel.
+
+## Updating printers when they are next free
+
+A print farm rarely has every printer free at once. *Update when free* queues printers, and the
+server updates each one the next time it has finished a print or is idle. The page need not stay
+open.
+
+1. Tick the printers, whatever they are doing, and press *Update when free*.
+2. Confirm once. The dialog lists every printer and the version going to it.
+3. Each row shows where its update stands: queued, copying, installing, then *Updated*, *Same
+   version (flash failed?)* or *Didn't come back in 15 minutes*. *Cancel* takes a printer out of
+   the queue until its copy starts.
+
+What the queue does and does not do:
+
+- It sends nothing to a printer that is printing, paused, busy or in an error. The image is
+  copied and installed back to back once the printer reports idle, finished or stopped.
+- It leaves a printer that is marked ready alone until its next print has ended, because a job
+  may be sent to a ready printer at any moment.
+- It reads the printer's state again right before the flash. If a print started after the copy,
+  the flash waits for that print to end.
+- It checks every image exactly as a manual copy does, and uses the printer's own model as the
+  server reports it.
+- It drops an update when the printer was not free in 7 days, when a newer firmware came out
+  meanwhile, and after three failed attempts.
+
+**How the queue is allowed to flash.** Queueing is the one case where firmware is installed with
+nobody at a page, so it is tied to the printers you chose. Installing this extension gives it no
+right to act on any printer. When you confirm a queue, the page writes two grants as you, for
+this extension on each queued printer and on no other: the *manager* role, which lets it copy a
+file and send commands, and `core.command.flash`. Only the printer's owner or an administrator
+can write them. When an update has ended, the page of any administrator takes both back. Until
+then they stay: an extension cannot withdraw its own grants.
 
 ## What it asks for
 
 | request | why |
 | --- | --- |
 | `write_storage` | the image is written into a storage of your server, so it can be sent to the printer from there |
+| `observe`, `read_storage` | the queue reads the printers' states and the staged image. Granted at install, as the viewer role on the organization |
+| `operate`, `configure` | the queue copies the image and starts the installation. **Not granted at install.** They reach a printer only through the two grants written when you queue it |
 | a data directory | the release list, the channel chosen for each printer and the record of the newest bulk run |
 | `api.github.com`, `github.com`, `*.githubusercontent.com` | the release list and the images; nothing else is sent |
 
@@ -128,8 +163,8 @@ as the Home Assistant add-on.
    curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
      https://connect.example.com/api/v1/modules -d '{
        "module": "github.com/buddhra/connect-firmware-updates",
-       "version": "0.2.5",
-       "from": "https://github.com/buddhra/connect-firmware-updates/releases/download/v0.2.5/firmware-updates_0.2.5.tar.gz",
+       "version": "0.3.0",
+       "from": "https://github.com/buddhra/connect-firmware-updates/releases/download/v0.3.0/firmware-updates_0.3.0.tar.gz",
        "sha256": "<the 64 hex digits>"
      }'
    ```

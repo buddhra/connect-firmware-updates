@@ -29,9 +29,14 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/prusa3d/prusa-connect/sdk/accessapi"
+	"github.com/prusa3d/prusa-connect/sdk/busapi"
+	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
+	"github.com/prusa3d/prusa-connect/sdk/event"
 	"github.com/prusa3d/prusa-connect/sdk/extension"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
@@ -42,7 +47,7 @@ import (
 
 const (
 	name    = "firmware-updates"
-	release = extension.Version("0.2.5")
+	release = extension.Version("0.3.0")
 )
 
 // Settings is the module's configuration. Every key and its default is in
@@ -84,6 +89,148 @@ func cat() *Catalog {
 	catalog.CompareAndSwap(nil, c)
 
 	return catalog.Load()
+}
+
+// The queue and the goroutine that works it. The data directory arrives on
+// plugin.configure, so the queue is built there and not at start.
+//
+//nolint:gochecknoglobals // set on plugin.configure, read by the routes.
+var (
+	queue     atomic.Pointer[Queue]
+	queueMu   sync.Mutex
+	queueDir  string
+	queueStop context.CancelFunc
+	// queueWork is what starts the worker: the session's context and the
+	// queue's way onto the host. It is set once, in run.
+	queueWork func(*Queue) context.CancelFunc
+)
+
+func theQueue() *Queue {
+	if q := queue.Load(); q != nil {
+		return q
+	}
+
+	startQueue("")
+
+	return queue.Load()
+}
+
+// startQueue builds the queue over dir and starts its worker. A second call
+// with the same directory changes nothing.
+func startQueue(dir string) {
+	queueMu.Lock()
+	defer queueMu.Unlock()
+
+	if queue.Load() != nil && (dir == "" || dir == queueDir) {
+		return
+	}
+
+	if queueStop != nil {
+		queueStop()
+	}
+
+	q := NewQueue(dir)
+	queueDir = dir
+	queue.Store(q)
+
+	if queueWork != nil {
+		queueStop = queueWork(q)
+	}
+}
+
+// liveHost is the queue's way onto the host: the fleet as this module's own
+// principal, and this module's own staging.
+type liveHost struct {
+	devices *deviceapi.Client
+	files   *storageapi.Client
+}
+
+func (h liveHost) Device(ctx context.Context, id string) (deviceapi.Device, error) {
+	return h.devices.Get(ctx, deviceapi.GetParams{ID: id})
+}
+
+func (h liveHost) Stage(ctx context.Context, model, tag string) (stagedImage, error) {
+	held, raised := stageFirmware(ctx, h.files, "", model, tag)
+	if raised != nil {
+		return stagedImage{}, raised
+	}
+
+	return stagedImage{Storage: held.Storage, Path: held.Path, PrinterFile: held.PrinterFile}, nil
+}
+
+func (h liveHost) Send(ctx context.Context, id string, image stagedImage) (string, string, error) {
+	sent, err := h.devices.Send(ctx, deviceapi.SendParams{
+		ID: id, Storage: image.Storage, Source: image.Path, Path: "usb/" + image.PrinterFile,
+	})
+
+	return sent.TransferID, sent.Path, err
+}
+
+func (h liveHost) Command(ctx context.Context, id, verb string, args map[string]string) error {
+	result, err := h.devices.Command(ctx, deviceapi.CommandParams{ID: id, Verb: verb, Args: args})
+	if err != nil {
+		return err
+	}
+
+	if !result.OK {
+		return errors.New("the printer refused " + verb + ": " + result.MachineReason)
+	}
+
+	return nil
+}
+
+func (liveHost) Newest(model, channel string) string {
+	if offer := offerOn(model, channel); offer != nil {
+		return offer.Tag
+	}
+
+	return ""
+}
+
+// offerOn is the newest firmware for a model on a channel, or nil.
+func offerOn(model, channel string) *Offer {
+	stable, beta := cat().Offers(model, settings().MiniLanguage)
+	if channel == ChannelBeta {
+		return beta
+	}
+
+	return stable
+}
+
+// followTransfers tells the queue how each copy ended. The host says so on
+// its event stream, and the stream is opened again when it ends.
+func followTransfers(ctx context.Context, conn busapi.Opener) {
+	for ctx.Err() == nil {
+		_ = busapi.Subscribe(ctx, conn, busapi.SubscribeParams{
+			Types: []string{event.TypeDeviceTransferSettled},
+		}, func(window busapi.Window) error {
+			for _, raw := range window.Events {
+				var envelope event.Envelope
+				if json.Unmarshal(raw, &envelope) != nil || envelope.Type != event.TypeDeviceTransferSettled {
+					continue
+				}
+
+				var settled event.TransferSettled
+				if json.Unmarshal(envelope.Data, &settled) != nil {
+					continue
+				}
+
+				reason := settled.Reason
+				if reason == "" {
+					reason = settled.State
+				}
+
+				theQueue().Settled(settled.TransferID, settled.State == event.TransferDone, reason)
+			}
+
+			return nil
+		})
+
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
 }
 
 func runStore() *RunStore {
@@ -132,12 +279,24 @@ func run() error {
 	}
 
 	files := storageapi.NewClient(conn)
+	devices := deviceapi.NewClient(conn)
 
-	for method, handler := range methods(files) {
+	queueMu.Lock()
+	queueWork = func(q *Queue) context.CancelFunc {
+		working, stop := context.WithCancel(ctx)
+
+		go q.Run(working, liveHost{devices: devices, files: files})
+
+		return stop
+	}
+	queueMu.Unlock()
+
+	for method, handler := range methods(files, devices, accessapi.NewClient(conn)) {
 		serves[method] = handler
 	}
 
 	go poll(ctx)
+	go followTransfers(ctx, conn)
 
 	fmt.Fprintf(os.Stderr, "%s %s is serving on stdio as pid %d\n", name, release, os.Getpid())
 
@@ -148,7 +307,7 @@ func run() error {
 	return nil
 }
 
-func methods(files *storageapi.Client) wirerpc.Methods {
+func methods(files *storageapi.Client, devices *deviceapi.Client, access *accessapi.Client) wirerpc.Methods {
 	return wirerpc.Methods{
 		wirerpc.MethodInfo: func(context.Context, wirerpc.Call) (any, error) {
 			return routesapi.Describe(wirerpc.Info{
@@ -181,6 +340,8 @@ func methods(files *storageapi.Client) wirerpc.Methods {
 				runs.Store(NewRunStore(grants.Data))
 			}
 
+			startQueue(grants.Data)
+
 			select {
 			case wake <- struct{}{}:
 			default:
@@ -191,7 +352,7 @@ func methods(files *storageapi.Client) wirerpc.Methods {
 		wirerpc.MethodShutdown: func(context.Context, wirerpc.Call) (any, error) {
 			return nil, nil
 		},
-		routesapi.MethodServe: routesapi.Serve(routes(files)),
+		routesapi.MethodServe: routesapi.Serve(routes(files, devices, access)),
 	}
 }
 
@@ -232,7 +393,7 @@ type statusAnswer struct {
 	Storage        string                       `json:"storage"`
 }
 
-func routes(files *storageapi.Client) http.Handler {
+func routes(files *storageapi.Client, devices *deviceapi.Client, access *accessapi.Client) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
@@ -308,54 +469,14 @@ func routes(files *storageapi.Client) http.Handler {
 			return
 		}
 
-		s := settings()
-
-		rel, asset, ok := cat().Find(body.Tag, body.Model, s.MiniLanguage)
-		if !ok {
-			refuse(w, r, NoFirmware.New("release "+body.Tag+" holds no firmware for "+body.Model))
+		staged, raised := stageFirmware(r.Context(), files, routesapi.PrincipalOf(r), body.Model, body.Tag)
+		if raised != nil {
+			refuse(w, r, raised)
 
 			return
 		}
 
-		image, err := downloadAsset(r.Context(), asset)
-		if err != nil {
-			refuse(w, r, GithubFailed.New(err.Error()))
-
-			return
-		}
-
-		// The file's own header has the last word: it must name this
-		// printer and the release's version, whatever the file is called.
-		header, err := checkImage(image, body.Model, rel.Version)
-		if err != nil {
-			refuse(w, r, WrongFirmware.New("refused "+asset.Name+": "+err.Error()))
-
-			return
-		}
-
-		path := "firmware-updates/" + asset.Name
-
-		written, err := files.Write(r.Context(), storageapi.WriteParams{
-			Principal: routesapi.PrincipalOf(r),
-			Storage:   s.Storage,
-			Path:      path,
-			Size:      int64(len(image)),
-		}, bytes.NewReader(image))
-		if err != nil {
-			refuse(w, r, StorageFailed.New("write "+path+" into the storage "+s.Storage+": "+err.Error()))
-
-			return
-		}
-
-		answer(w, http.StatusOK, map[string]any{
-			"storage":      s.Storage,
-			"path":         path,
-			"size":         written.Size,
-			"sha256":       written.SHA256,
-			"version":      rel.Version,
-			"printer_file": printerFileName(rel.Version),
-			"built_for":    header.Code(),
-		})
+		answer(w, http.StatusOK, staged)
 	})
 
 	// The record of the newest bulk run. The page that drives a run writes it
@@ -386,6 +507,82 @@ func routes(files *storageapi.Client) http.Handler {
 		}
 	})
 
+	// The queue: printers that are updated the next time they have finished
+	// a print or are idle. Queueing is done for a person, who must reach the
+	// printer and hold configure on it. The flash itself still needs the
+	// grant that person's page writes for this module on that printer.
+	queueAnswer := func(w http.ResponseWriter, rejected []queueRejection) {
+		if rejected == nil {
+			rejected = []queueRejection{}
+		}
+
+		answer(w, http.StatusOK, map[string]any{
+			"entries": theQueue().List(), "subject": "sink:" + name, "rejected": rejected,
+		})
+	}
+
+	mux.HandleFunc("GET /queue", func(w http.ResponseWriter, _ *http.Request) {
+		queueAnswer(w, nil)
+	})
+
+	mux.HandleFunc("POST /queue", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Devices []string `json:"devices"`
+		}
+
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+			refuse(w, r, BadRequest.New("the body is not JSON: "+err.Error()))
+
+			return
+		}
+
+		if len(body.Devices) == 0 || len(body.Devices) > maxQueue {
+			refuse(w, r, BadRequest.New("a request queues between 1 and 512 printers"))
+
+			return
+		}
+
+		person := routesapi.PrincipalOf(r)
+		channels := cat().Channels()
+
+		var rejected []queueRejection
+
+		for _, id := range body.Devices {
+			entry, why := queueEntryFor(r.Context(), devices, access, person, id, channels[id])
+			if why == "" {
+				if err := theQueue().Add(entry); err != nil {
+					why = err.Error()
+				}
+			}
+
+			if why != "" {
+				rejected = append(rejected, queueRejection{Device: id, Reason: why})
+			}
+		}
+
+		queueAnswer(w, rejected)
+	})
+
+	mux.HandleFunc("DELETE /queue/{device}", func(w http.ResponseWriter, r *http.Request) {
+		if raised := queueFault(theQueue().Remove(r.PathValue("device"))); raised != nil {
+			refuse(w, r, raised)
+
+			return
+		}
+
+		queueAnswer(w, nil)
+	})
+
+	mux.HandleFunc("POST /queue/{device}/released", func(w http.ResponseWriter, r *http.Request) {
+		if raised := queueFault(theQueue().Released(r.PathValue("device"))); raised != nil {
+			refuse(w, r, raised)
+
+			return
+		}
+
+		queueAnswer(w, nil)
+	})
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		refuse(w, r, RouteNotFound.
 			New("this module serves no route at "+r.URL.Path).
@@ -393,6 +590,128 @@ func routes(files *storageapi.Client) http.Handler {
 	})
 
 	return mux
+}
+
+// queueRejection is a printer that was not queued, and why.
+type queueRejection struct {
+	Device string `json:"device"`
+	Reason string `json:"reason"`
+}
+
+func queueFault(err error) *fault.Fault {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errQueueBusy):
+		return QueueBusy.New(err.Error())
+	case errors.Is(err, errQueueAbsent):
+		return NotQueued.New(err.Error())
+	default:
+		return BadRequest.New(err.Error())
+	}
+}
+
+// queueEntryFor builds the entry for one printer as the person asking sees
+// it, or says why it is not queued: unknown, forbidden, no_firmware or
+// current.
+func queueEntryFor(
+	ctx context.Context, devices *deviceapi.Client, access *accessapi.Client, person, id, chosen string,
+) (QueueEntry, string) {
+	device, err := devices.Get(ctx, deviceapi.GetParams{Principal: person, ID: id})
+	if err != nil || device.Retired {
+		return QueueEntry{}, "unknown"
+	}
+
+	// Flashing is a verb of the configure class. A person who does not hold
+	// that class on the printer could not flash it at their own page.
+	decision, err := access.Check(ctx, accessapi.CheckParams{
+		Subject: person, Action: "configure", ObjectType: "device", ObjectID: id,
+	})
+	if err != nil || !decision.Allowed {
+		return QueueEntry{}, "forbidden"
+	}
+
+	channel := chosen
+	if channel == "" {
+		channel = settings().DefaultChannel
+	}
+
+	offer := offerOn(device.Model, channel)
+	if offer == nil {
+		return QueueEntry{}, "no_firmware"
+	}
+
+	installed, known := ParseVersion(device.Firmware)
+	newest, _ := ParseVersion(offer.Version)
+
+	if known && installed.Compare(newest) >= 0 {
+		return QueueEntry{}, "current"
+	}
+
+	label := device.Name
+	if label == "" {
+		label = id
+	}
+
+	return QueueEntry{
+		Device: id, Name: label, Model: device.Model, From: device.Firmware,
+		Version: offer.Version, Tag: offer.Tag, Channel: channel, By: person,
+	}, ""
+}
+
+// staged is one checked firmware image in a storage of this server.
+type staged struct {
+	Storage     string `json:"storage"`
+	Path        string `json:"path"`
+	Size        int64  `json:"size"`
+	SHA256      string `json:"sha256"`
+	Version     string `json:"version"`
+	PrinterFile string `json:"printer_file"`
+	BuiltFor    string `json:"built_for"`
+}
+
+// stageFirmware downloads the image of one release for one model, holds it
+// to every check, and writes it into the storage. principal is the person it
+// is done for, and empty for the queue's own work. A file that fails a check
+// is refused here, so nothing that reaches a printer skipped one.
+func stageFirmware(
+	ctx context.Context, files *storageapi.Client, principal, model, tag string,
+) (staged, *fault.Fault) {
+	s := settings()
+
+	rel, asset, ok := cat().Find(tag, model, s.MiniLanguage)
+	if !ok {
+		return staged{}, NoFirmware.New("release " + tag + " holds no firmware for " + model)
+	}
+
+	image, err := downloadAsset(ctx, asset)
+	if err != nil {
+		return staged{}, GithubFailed.New(err.Error())
+	}
+
+	// The file's own header has the last word: it must name this printer and
+	// the release's version, whatever the file is called.
+	header, err := checkImage(image, model, rel.Version)
+	if err != nil {
+		return staged{}, WrongFirmware.New("refused " + asset.Name + ": " + err.Error())
+	}
+
+	path := "firmware-updates/" + asset.Name
+
+	written, err := files.Write(ctx, storageapi.WriteParams{
+		Principal: principal,
+		Storage:   s.Storage,
+		Path:      path,
+		Size:      int64(len(image)),
+	}, bytes.NewReader(image))
+	if err != nil {
+		return staged{}, StorageFailed.New("write " + path + " into the storage " + s.Storage + ": " + err.Error())
+	}
+
+	return staged{
+		Storage: s.Storage, Path: path, Size: written.Size, SHA256: written.SHA256,
+		Version: rel.Version, PrinterFile: printerFileName(rel.Version), BuiltFor: header.Code(),
+	}, nil
 }
 
 func answer(w http.ResponseWriter, status int, body any) {

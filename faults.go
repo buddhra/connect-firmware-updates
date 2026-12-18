@@ -81,6 +81,22 @@ var (
 		fault.ShowDetail,
 	))
 
+	// QueueBusy is a queued update that is copying or installing right now.
+	QueueBusy = fault.Register(faultDomain, "QUEUE_BUSY", http.StatusConflict, fault.Document(
+		"That printer's update is under way",
+		"Wait until the copy or the installation has ended. It cannot be cancelled in between.",
+		fault.RetryAllowed,
+		fault.ShowDetail,
+	))
+
+	// NotQueued is a printer the queue does not hold.
+	NotQueued = fault.Register(faultDomain, "NOT_QUEUED", http.StatusNotFound, fault.Document(
+		"That printer is not in the queue",
+		"Read the queue again; the entry may have ended or been removed.",
+		fault.RetryNever,
+		fault.ShowDetail,
+	))
+
 	// StorageFailed is a storage of this server refusing the image.
 	StorageFailed = fault.Register(faultDomain, "STORAGE_FAILED", http.StatusBadGateway, fault.Document(
 		"The firmware could not be written into the server's storage",

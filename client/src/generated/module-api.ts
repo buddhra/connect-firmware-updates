@@ -24,6 +24,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The queued updates
+         * @description Every printer waiting for its update, or through it, and the principal of this module that the flash grant of a queued printer names. The host takes view_resource on the module's instance before this is called.
+         */
+        get: operations["read-firmware-queue"];
+        put?: never;
+        /**
+         * Queue printers for an update
+         * @description Queues printers to be updated the next time each has finished a print or is idle. Nothing is sent to a printer before that. The caller must reach each printer and hold configure on it; a printer that is unknown, forbidden, has no firmware on its channel or is already current is answered under rejected. The queue installs only on a printer whose owner granted this module core.command.flash, which the page writes when a person confirms. The host takes operate_resource.
+         */
+        post: operations["queue-firmware"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue/{device}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel or forget a queued update
+         * @description Cancels an update that has not begun copying or installing, and forgets one that has ended. An update that is copying or installing is refused with QUEUE_BUSY. The host takes operate_resource.
+         */
+        delete: operations["cancel-queued-firmware"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/queue/{device}/released": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that the flash grant was withdrawn
+         * @description Records that a page withdrew the grants an ended update was queued with, so the next page does not try again. The host takes operate_resource.
+         */
+        post: operations["release-queued-firmware"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.buddhra.connect-firmware-updates/refresh": {
         parameters: {
             query?: never;
@@ -214,6 +278,48 @@ export interface components {
             run: components["schemas"]["Run"] | null;
             active: boolean;
         };
+        QueueEntry: {
+            device: string;
+            name: string;
+            model: string;
+            from: string;
+            version: string;
+            tag: string;
+            channel: string;
+            /** @enum {string} */
+            phase: "queued" | "copying" | "copied" | "flash_sent" | "updated" | "same_version" | "no_return" | "failed" | "cancelled" | "expired" | "superseded";
+            reason?: string;
+            by: string;
+            /** Format: date-time */
+            queued_at: string;
+            /** Format: date-time */
+            updated: string;
+            attempts: number;
+            /** Format: date-time */
+            retry_after?: string;
+            transfer_id?: string;
+            /** Format: date-time */
+            copy_started?: string;
+            path?: string;
+            /** Format: date-time */
+            flashed_at?: string;
+            went_away?: boolean;
+            /** Format: date-time */
+            back_at?: string;
+            grant_released: boolean;
+        };
+        QueueRejection: {
+            device: string;
+            reason: string;
+        };
+        QueueRequest: {
+            devices: string[];
+        };
+        QueueAnswer: {
+            entries: components["schemas"]["QueueEntry"][];
+            subject: string;
+            rejected: components["schemas"]["QueueRejection"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -246,6 +352,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelSet"];
+                };
+            };
+        };
+    };
+    "read-firmware-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueAnswer"];
+                };
+            };
+        };
+    };
+    "queue-firmware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueAnswer"];
+                };
+            };
+        };
+    };
+    "cancel-queued-firmware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The device id. */
+                device: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueAnswer"];
+                };
+            };
+        };
+    };
+    "release-queued-firmware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The device id. */
+                device: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueAnswer"];
                 };
             };
         };
