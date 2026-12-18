@@ -3,6 +3,18 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.3.2 - 2026-12-18
+
+### Fixed
+
+- A queued printer shows that it is queued. When the printer had also been in the last manual
+  run, the last column went on showing that run's result, such as *Skipped: busy*, and hid the
+  queue status and its *Cancel*.
+
+### Changed
+
+- The last column is headed *Progress*, since it shows both the last run and the queue.
+
 ## 0.3.1 - 2026-12-18
 
 ### Added
