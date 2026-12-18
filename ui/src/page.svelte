@@ -28,6 +28,7 @@
   import {
     adopt,
     COPIES_AT_ONCE,
+    copyGuard,
     flashGuard,
     follow,
     FOLLOW_MINUTES,
@@ -253,11 +254,32 @@
     // the module once, and that same checked file goes to each of them.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this run, never drawn
     const staged = new Map<string, Promise<Staged>>();
+    // Every printer's state is read from the server just before its copy,
+    // and at most every three seconds: nothing is copied to a printer that
+    // is printing.
+    let seen: Promise<Map<string, Seen>> | undefined;
+    let readAt = 0;
+    const seenNow = (): Promise<Map<string, Seen>> => {
+      if (seen === undefined || Date.now() - readAt > 3_000) {
+        readAt = Date.now();
+        seen = api.seen();
+      }
+
+      return seen;
+    };
     await pool(run.items, COPIES_AT_ONCE, async (item) => {
       if (!alive) return;
-      item.phase = 'copying';
-      void save();
       try {
+        const guard = copyGuard((await seenNow()).get(item.device));
+        if (!guard.ok) {
+          item.phase = 'skipped';
+          item.reason = guardReason(guard);
+          void save();
+
+          return;
+        }
+        item.phase = 'copying';
+        void save();
         const key = `${item.model}|${item.tag}`;
         let image = staged.get(key);
         if (image === undefined) {

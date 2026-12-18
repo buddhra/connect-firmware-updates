@@ -3,6 +3,16 @@
 What an operator sees change when they upgrade this module, newest release
 first. `version:` in `module.yaml` is the newest heading below.
 
+## 0.2.5 - 2026-12-17
+
+### Fixed
+
+- Firmware is no longer copied to a printer that is printing. A file sent to a printer during a
+  print can cause print defects, and until now only the installation waited for the printer to
+  be free. *Copy to selected* skips a printer that is printing, paused, busy or in an error, and
+  says why, and *Copy to the printer* on a printer's Status tab is switched off with the reason.
+  A copy goes only to a printer that is idle, ready, finished or stopped.
+
 ## 0.2.4 - 2026-12-07
 
 ### Added
